@@ -3,5 +3,5 @@ dist/
 *.log
 .DS_Store
 
-# ha.json stores plaintext OAuth tokens and API keys — never commit it
+# Local failover configuration
 ha.json
