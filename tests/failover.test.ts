@@ -4,25 +4,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-test("legacy config migrates and quota failure retries on the next provider without touching auth", async () => {
-  const home = mkdtempSync(join(tmpdir(), "pi-ha-"));
-  process.env.HOME = home;
-  const agentDir = join(home, ".pi", "agent");
+test("legacy credentials are removed and quota failure follows the model route without touching auth", async () => {
+  process.env.HOME = mkdtempSync(join(tmpdir(), "pi-ha-home-"));
+  const agentDir = mkdtempSync(join(tmpdir(), "pi-ha-agent-"));
+  process.env.PI_CODING_AGENT_DIR = agentDir;
   mkdirSync(agentDir, { recursive: true });
   const authPath = join(agentDir, "auth.json");
   const configPath = join(agentDir, "ha.json");
   writeFileSync(authPath, '{"anthropic":{"type":"oauth","access":"keep-me"}}');
   writeFileSync(configPath, JSON.stringify({
-    groups: {
-      default: {
-        name: "default",
-        entries: [
-          { id: "anthropic/claude-sonnet-4-5" },
-          { id: "openai-codex/gpt-5.4" },
-        ],
-      },
+    routes: {
+      "anthropic/claude-sonnet-5": ["openai-codex/gpt-5.6-terra"],
     },
-    defaultGroup: "default",
     credentials: { anthropic: { primary: { access: "remove-me" } } },
   }));
 
@@ -31,8 +24,8 @@ test("legacy config migrates and quota failure retries on the next provider with
   const selected: unknown[] = [];
   const retried: unknown[] = [];
   const models = [
-    { provider: "anthropic", id: "claude-sonnet-4-5" },
-    { provider: "openai-codex", id: "gpt-5.4" },
+    { provider: "anthropic", id: "claude-sonnet-5" },
+    { provider: "openai-codex", id: "gpt-5.6-terra" },
   ];
   const pi = {
     on(name: string, handler: Function) { events.set(name, handler); },
@@ -60,7 +53,7 @@ test("legacy config migrates and quota failure retries on the next provider with
   await events.get("session_start")?.({}, ctx);
   await events.get("turn_end")?.({ message: { role: "assistant", errorMessage: "429 rate limit" } }, ctx);
 
-  assert.deepEqual(commands, ["ha", "ha-group", "ha-group-delete"]);
+  assert.deepEqual(commands, ["ha", "ha-route", "ha-route-delete"]);
   assert.equal("credentials" in JSON.parse(readFileSync(configPath, "utf8")), false);
   assert.equal(readFileSync(authPath, "utf8"), '{"anthropic":{"type":"oauth","access":"keep-me"}}');
   assert.deepEqual(selected, [models[1]]);

@@ -1,12 +1,12 @@
 # pi-high-availability
 
-A small [Pi](https://github.com/earendil-works/pi) extension that retries a failed request on the next configured provider.
+A small [Pi](https://github.com/earendil-works/pi) extension that retries a failed request on the configured fallback model.
 
 ## What it does
 
 - Detects quota, capacity, and authentication errors.
-- Marks the current provider unavailable for a cooldown period.
-- Switches to the next provider/model in the active group.
+- Looks up the route for the failed model.
+- Switches to the first available fallback.
 - Resends the last user message.
 
 Pi remains the sole owner of credentials in `~/.pi/agent/auth.json`. This extension never reads, copies, renames, or writes credentials, so logging in again does not require any HA maintenance.
@@ -17,21 +17,19 @@ Pi remains the sole owner of credentials in `~/.pi/agent/auth.json`. This extens
 pi install git:github.com/marcoscale98/pi-high-availability
 ```
 
-## Setup
+## Configure routes
 
-Authenticate once for each provider:
-
-```text
-/login
-```
-
-Copy exact model IDs from `/model`, then create the failover chain:
+Copy exact model IDs from `/model`, then configure one or more fallbacks for each source model:
 
 ```text
-/ha-group default anthropic/claude-sonnet-4-5 openai-codex/gpt-5.4
+/ha-route anthropic/claude-opus-5 openai-codex/gpt-5.6-sol
+/ha-route openai-codex/gpt-5.6-sol anthropic/claude-opus-5
+/ha-route anthropic/claude-sonnet-5 openai-codex/gpt-5.6-terra
 ```
 
-Inspect it with:
+Routes are directional. Configure both directions when you want `A ↔ B`.
+
+Inspect all routes with:
 
 ```text
 /ha
@@ -41,32 +39,27 @@ Inspect it with:
 
 ### `/ha`
 
-Shows the active group and provider cooldowns.
+Shows the configured routes and provider cooldowns.
 
-### `/ha-group <name> <provider/model-id> [...]`
+### `/ha-route <source> <fallback> [...]`
 
-Creates or replaces a group and makes it the default.
+Creates or replaces the ordered fallback list for a model.
 
-### `/ha-group-delete <name>`
+### `/ha-route-delete <source>`
 
-Deletes an inactive group.
+Deletes a route.
 
 ## Configuration
 
-Configuration lives at `~/.pi/agent/ha.json`:
+Configuration lives at `~/.pi/agent/ha.json` and can also be edited directly:
 
 ```json
 {
-  "groups": {
-    "default": {
-      "name": "default",
-      "entries": [
-        { "id": "anthropic/claude-sonnet-4-5" },
-        { "id": "openai-codex/gpt-5.4", "cooldownMs": 1800000 }
-      ]
-    }
+  "routes": {
+    "anthropic/claude-opus-5": ["openai-codex/gpt-5.6-sol"],
+    "openai-codex/gpt-5.6-sol": ["anthropic/claude-opus-5"],
+    "anthropic/claude-sonnet-5": ["openai-codex/gpt-5.6-terra"]
   },
-  "defaultGroup": "default",
   "defaultCooldownMs": 3600000,
   "errorHandling": {
     "capacityErrorAction": "next_provider",
@@ -79,9 +72,9 @@ Configuration lives at `~/.pi/agent/ha.json`:
 
 Actions can be `next_provider`, `retry`, or `stop`.
 
-## Migrating from v2
+## Migrating from older versions
 
-On first load, v3 removes the legacy `credentials` section from `ha.json`. Your active credentials remain untouched in Pi's `auth.json`.
+On first load, the extension removes the legacy `credentials`, `groups`, and `defaultGroup` fields. Credentials remain untouched in Pi's `auth.json`; model routes must be configured once with `/ha-route`.
 
 The credential commands `/ha-rename`, `/ha-activate`, and `/ha-clear` no longer exist.
 
@@ -98,7 +91,6 @@ npm run test:e2e
 ```
 
 It creates an isolated temporary Pi configuration, opens a background Herdr tab, starts Pi with only this extension, sends a trivial prompt to Anthropic, and verifies the automatic switch to OpenAI. Override models with `HA_E2E_ANTHROPIC_MODEL` and `HA_E2E_OPENAI_MODEL`.
-
 
 ## License
 

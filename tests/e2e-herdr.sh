@@ -10,7 +10,7 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 agent_dir=${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}
 auth_file=$agent_dir/auth.json
 anthropic_model=${HA_E2E_ANTHROPIC_MODEL:-anthropic/claude-sonnet-5}
-openai_model=${HA_E2E_OPENAI_MODEL:-openai-codex/gpt-5.6-luna}
+openai_model=${HA_E2E_OPENAI_MODEL:-openai-codex/gpt-5.6-terra}
 prompt=${HA_E2E_PROMPT:-ciao}
 test_agent_dir=$(mktemp -d)
 tab_id=
@@ -36,16 +36,9 @@ cp "$auth_file" "$test_agent_dir/auth.json"
 chmod 600 "$test_agent_dir/auth.json"
 cat >"$test_agent_dir/ha.json" <<JSON
 {
-  "groups": {
-    "e2e": {
-      "name": "e2e",
-      "entries": [
-        { "id": "$anthropic_model" },
-        { "id": "$openai_model" }
-      ]
-    }
+  "routes": {
+    "$anthropic_model": ["$openai_model"]
   },
-  "defaultGroup": "e2e",
   "errorHandling": {
     "quotaErrorAction": "next_provider",
     "capacityErrorAction": "next_provider"

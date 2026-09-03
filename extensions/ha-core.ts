@@ -1,18 +1,7 @@
 export type ErrorAction = "stop" | "retry" | "next_provider";
 
-export interface HaGroupEntry {
-  id: string;
-  cooldownMs?: number;
-}
-
-export interface HaGroup {
-  name: string;
-  entries: HaGroupEntry[];
-}
-
 export interface HaConfig {
-  groups: Record<string, HaGroup>;
-  defaultGroup?: string;
+  routes: Record<string, string[]>;
   defaultCooldownMs?: number;
   errorHandling?: {
     capacityErrorAction?: ErrorAction;
@@ -35,12 +24,19 @@ export interface ModelRef {
 export function migrateConfig(value: unknown): { config: HaConfig; changed: boolean } {
   const legacy = (value && typeof value === "object" ? value : {}) as HaConfig & {
     credentials?: unknown;
+    groups?: unknown;
+    defaultGroup?: unknown;
     errorHandling?: HaConfig["errorHandling"] & {
       capacityErrorAction?: ErrorAction | "next_key_then_provider";
       quotaErrorAction?: ErrorAction | "next_key_then_provider";
     };
   };
-  const { credentials: _credentials, ...config } = legacy;
+  const {
+    credentials: _credentials,
+    groups: _groups,
+    defaultGroup: _defaultGroup,
+    ...config
+  } = legacy;
   const capacityLegacy = config.errorHandling?.capacityErrorAction === "next_key_then_provider";
   const quotaLegacy = config.errorHandling?.quotaErrorAction === "next_key_then_provider";
 
@@ -52,8 +48,16 @@ export function migrateConfig(value: unknown): { config: HaConfig; changed: bool
     } as HaConfig["errorHandling"];
   }
 
-  config.groups ??= {};
-  return { config, changed: "credentials" in legacy || capacityLegacy || quotaLegacy };
+  config.routes ??= {};
+  return {
+    config,
+    changed:
+      "credentials" in legacy ||
+      "groups" in legacy ||
+      "defaultGroup" in legacy ||
+      capacityLegacy ||
+      quotaLegacy,
+  };
 }
 
 export function classifyError(errorMessage: string): "capacity" | "quota" | "auth" | null {
@@ -111,50 +115,23 @@ export function markExhausted(
   exhausted.set(key, { exhaustedAt: now, cooldownMs });
 }
 
-export function countActiveExhausted(
-  exhausted: Map<string, ExhaustionEntry>,
-  now = Date.now(),
-): number {
-  let count = 0;
-  for (const [key, entry] of exhausted) {
-    if (now - entry.exhaustedAt < entry.cooldownMs) count++;
-    else exhausted.delete(key);
-  }
-  return count;
-}
-
-export function getCurrentGroupEntry(
-  group: HaGroup,
-  model?: ModelRef | null,
-): { entry: HaGroupEntry | undefined; index: number } {
-  if (!model) return { entry: undefined, index: -1 };
-  const id = `${model.provider}/${model.id}`;
-  const index = group.entries.findIndex((entry) => entry.id === id || entry.id === model.provider);
-  return { entry: group.entries[index], index };
-}
-
-export function resolveGroupEntryModel<T extends ModelRef>(
-  entryId: string,
-  registry: { find: (provider: string, modelId: string) => T | undefined; getAll: () => T[] },
+export function resolveModelId<T extends ModelRef>(
+  modelId: string,
+  registry: { find: (provider: string, modelId: string) => T | undefined },
 ): T | undefined {
-  const slash = entryId.indexOf("/");
-  if (slash < 0) return registry.getAll().find((model) => model.provider === entryId);
-  return registry.find(entryId.slice(0, slash), entryId.slice(slash + 1));
+  const slash = modelId.indexOf("/");
+  if (slash < 0) return undefined;
+  return registry.find(modelId.slice(0, slash), modelId.slice(slash + 1));
 }
 
-export function selectNextModel<T extends ModelRef>(
-  group: HaGroup,
-  current: ModelRef,
-  registry: { find: (provider: string, modelId: string) => T | undefined; getAll: () => T[] },
+export function selectRouteModel<T extends ModelRef>(
+  route: string[],
+  registry: { find: (provider: string, modelId: string) => T | undefined },
   isProviderExhausted: (provider: string) => boolean,
 ): T | undefined {
-  const { index } = getCurrentGroupEntry(group, current);
-
-  for (let offset = 1; offset <= group.entries.length; offset++) {
-    const entry = group.entries[(index + offset) % group.entries.length];
-    const model = resolveGroupEntryModel(entry.id, registry);
-    if (model && model.provider !== current.provider && !isProviderExhausted(model.provider)) return model;
+  for (const modelId of route) {
+    const model = resolveModelId(modelId, registry);
+    if (model && !isProviderExhausted(model.provider)) return model;
   }
-
   return undefined;
 }

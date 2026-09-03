@@ -5,27 +5,24 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import {
   classifyError,
-  countActiveExhausted,
-  getCurrentGroupEntry,
   getProviderExhaustionKey,
   isExhausted,
   markExhausted,
   migrateConfig,
-  resolveGroupEntryModel,
-  selectNextModel,
+  resolveModelId,
+  selectRouteModel,
   type ErrorAction,
   type ExhaustionEntry,
   type HaConfig,
-  type HaGroupEntry,
 } from "./ha-core.ts";
 
 interface HaStateData {
   exhausted?: Record<string, ExhaustionEntry>;
 }
 
-const CONFIG_PATH = join(homedir(), ".pi", "agent", "ha.json");
+const AGENT_DIR = process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent");
+const CONFIG_PATH = join(AGENT_DIR, "ha.json");
 const state = {
-  activeGroup: null as string | null,
   exhausted: new Map<string, ExhaustionEntry>(),
   retriesThisTurn: 0,
   retrying: false,
@@ -47,7 +44,6 @@ function loadConfig(): HaConfig | null {
     try { chmodSync(CONFIG_PATH, 0o600); } catch {}
     if (changed) saveConfig(loaded);
     config = loaded;
-    state.activeGroup = loaded.defaultGroup ?? null;
     return loaded;
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
@@ -57,12 +53,12 @@ function loadConfig(): HaConfig | null {
   }
 }
 
-function groupHint(ctx?: ExtensionContext): string {
-  const current = ctx?.model ? `${ctx.model.provider}/${ctx.model.id}` : "<provider/model-id>";
+function routeHint(ctx?: ExtensionContext): string {
+  const current = ctx?.model ? `${ctx.model.provider}/${ctx.model.id}` : "<source-provider/model-id>";
   return [
-    "Usage: /ha-group <name> <provider/model-id> [provider/model-id ...]",
-    "Run /login once for each provider, then copy exact IDs from /model.",
-    `Example: /ha-group default ${current} <fallback-provider/model-id>`,
+    "Usage: /ha-route <source-provider/model-id> <fallback-provider/model-id> [...]",
+    "Copy exact model IDs from /model.",
+    `Example: /ha-route ${current} <fallback-provider/model-id>`,
   ].join("\n");
 }
 
@@ -88,70 +84,63 @@ export default function extension(pi: ExtensionAPI): void {
   });
 
   pi.registerCommand("ha", {
-    description: "Show provider failover status",
+    description: "Show model failover routes",
     handler: async (_args, ctx) => {
       const loaded = loadConfig();
       if (!loaded) {
-        ctx.ui.notify(`${groupHint(ctx)}\n\nConfig: ${CONFIG_PATH}`, "warning");
+        ctx.ui.notify(`${routeHint(ctx)}\n\nConfig: ${CONFIG_PATH}`, "warning");
         return;
       }
 
-      const lines = [`Active group: ${state.activeGroup ?? "none"}`];
-      for (const [name, group] of Object.entries(loaded.groups)) {
-        lines.push(`\n${name === state.activeGroup ? "●" : "○"} ${name}`);
-        for (const entry of group.entries) {
-          const provider = entry.id.split("/", 1)[0];
-          lines.push(`  ${isExhausted(state.exhausted, getProviderExhaustionKey(provider)) ? "⛔" : "-"} ${entry.id}`);
-        }
+      const routes = Object.entries(loaded.routes);
+      if (routes.length === 0) {
+        ctx.ui.notify(routeHint(ctx), "warning");
+        return;
       }
+
+      const lines = routes.map(([source, targets]) => {
+        const provider = source.slice(0, source.indexOf("/"));
+        const marker = isExhausted(state.exhausted, getProviderExhaustionKey(provider)) ? "⛔" : "-";
+        return `${marker} ${source} → ${targets.join(" → ")}`;
+      });
       ctx.ui.notify(lines.join("\n"), "info");
     },
   });
 
-  pi.registerCommand("ha-group", {
-    description: "Create or update a provider failover group",
+  pi.registerCommand("ha-route", {
+    description: "Set fallbacks for a model",
     handler: async (args, ctx) => {
-      const [name, ...modelIds] = args.trim().split(/\s+/).filter(Boolean);
-      if (!name || modelIds.length === 0) {
-        ctx.ui.notify(groupHint(ctx), "warning");
+      const [source, ...targets] = args.trim().split(/\s+/).filter(Boolean);
+      if (!source || targets.length === 0) {
+        ctx.ui.notify(routeHint(ctx), "warning");
         return;
       }
 
-      const loaded = loadConfig() ?? { groups: {}, defaultCooldownMs: 3_600_000 };
-      for (const id of modelIds) {
-        if (!id.includes("/")) ctx.ui.notify(`[HA] '${id}' is ambiguous; prefer provider/model-id.`, "warning");
-        if (!resolveGroupEntryModel(id, ctx.modelRegistry)) {
+      const loaded = loadConfig() ?? { routes: {}, defaultCooldownMs: 3_600_000 };
+      for (const id of [source, ...targets]) {
+        if (!resolveModelId(id, ctx.modelRegistry)) {
           ctx.ui.notify(`[HA] Model '${id}' not found. Copy its exact ID from /model.`, "warning");
         }
       }
-
-      loaded.groups[name] = { name, entries: modelIds.map((id): HaGroupEntry => ({ id })) };
-      loaded.defaultGroup = name;
-      state.activeGroup = name;
+      loaded.routes[source] = targets;
       saveConfig(loaded);
-      persistState();
-      ctx.ui.notify(`[HA] Group '${name}' set: ${modelIds.join(" → ")}`, "info");
+      ctx.ui.notify(`[HA] Route set: ${source} → ${targets.join(" → ")}`, "info");
     },
   });
 
-  pi.registerCommand("ha-group-delete", {
-    description: "Delete a provider failover group",
+  pi.registerCommand("ha-route-delete", {
+    description: "Delete a model failover route",
     handler: async (args, ctx) => {
-      const name = args.trim();
+      const source = args.trim();
       const loaded = loadConfig();
-      if (!name || !loaded?.groups[name]) {
-        ctx.ui.notify(name ? `[HA] Group '${name}' not found.` : "Usage: /ha-group-delete <name>", "warning");
+      if (!source || !loaded?.routes[source]) {
+        ctx.ui.notify(source ? `[HA] Route '${source}' not found.` : "Usage: /ha-route-delete <source-provider/model-id>", "warning");
         return;
       }
-      if (state.activeGroup === name) {
-        ctx.ui.notify(`[HA] Cannot delete active group '${name}'.`, "error");
-        return;
-      }
-      if (!await ctx.ui.confirm("Delete group", `Delete '${name}'?`)) return;
-      delete loaded.groups[name];
-      if (loaded.defaultGroup === name) delete loaded.defaultGroup;
+      if (!await ctx.ui.confirm("Delete route", `Delete '${source}'?`)) return;
+      delete loaded.routes[source];
       saveConfig(loaded);
-      ctx.ui.notify(`[HA] Group '${name}' deleted.`, "info");
+      ctx.ui.notify(`[HA] Route '${source}' deleted.`, "info");
     },
   });
 
@@ -162,13 +151,19 @@ export default function extension(pi: ExtensionAPI): void {
 
   pi.on("turn_end", async (event, ctx) => {
     const loaded = config ?? loadConfig();
-    const group = state.activeGroup ? loaded?.groups[state.activeGroup] : undefined;
-    if (!group || event.message.role !== "assistant") return;
+    if (!loaded || event.message.role !== "assistant" || !ctx.model) return;
 
     const errorType = classifyError(event.message.errorMessage ?? "");
-    if (!errorType || !ctx.model) return;
+    if (!errorType) return;
 
-    const handling = loaded?.errorHandling ?? {};
+    const source = `${ctx.model.provider}/${ctx.model.id}`;
+    const route = loaded.routes[source];
+    if (!route?.length) {
+      ctx.ui.notify(`[HA] No fallback route configured for ${source}.`, "warning");
+      return;
+    }
+
+    const handling = loaded.errorHandling ?? {};
     const action: ErrorAction = errorType === "capacity"
       ? handling.capacityErrorAction ?? "next_provider"
       : handling.quotaErrorAction ?? "next_provider";
@@ -199,15 +194,12 @@ export default function extension(pi: ExtensionAPI): void {
     }
 
     const failedProvider = ctx.model.provider;
-    const { entry } = getCurrentGroupEntry(group, ctx.model);
-    const cooldown = entry?.cooldownMs ?? loaded?.defaultCooldownMs ?? 3_600_000;
+    const cooldown = loaded.defaultCooldownMs ?? 3_600_000;
     markExhausted(state.exhausted, getProviderExhaustionKey(failedProvider), cooldown);
 
-    let cursor = ctx.model;
     while (true) {
-      const next = selectNextModel(
-        group,
-        cursor,
+      const next = selectRouteModel(
+        route,
         ctx.modelRegistry,
         (provider) => isExhausted(state.exhausted, getProviderExhaustionKey(provider)),
       );
@@ -219,10 +211,9 @@ export default function extension(pi: ExtensionAPI): void {
         return;
       }
       markExhausted(state.exhausted, getProviderExhaustionKey(next.provider), cooldown);
-      cursor = next;
     }
 
     persistState();
-    ctx.ui.notify("[HA] No fallback provider is currently available.", "error");
+    ctx.ui.notify(`[HA] No fallback for ${source} is currently available.`, "error");
   });
 }

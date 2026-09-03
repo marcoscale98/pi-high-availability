@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { classifyError, migrateConfig, selectNextModel } from "../extensions/ha-core.ts";
+import { classifyError, migrateConfig, selectRouteModel } from "../extensions/ha-core.ts";
 
 test("legacy credential vault is removed from configuration", () => {
   const legacy = {
@@ -29,31 +29,22 @@ test("legacy credential vault is removed from configuration", () => {
   assert.equal(config.errorHandling?.quotaErrorAction, "next_provider");
 });
 
-test("provider failover skips the current provider and selects the next available one", () => {
+test("route selects the configured fallback model", () => {
   const models = [
-    { provider: "anthropic", id: "claude-opus-4-6" },
-    { provider: "openai-codex", id: "gpt-5.4" },
+    { provider: "anthropic", id: "claude-sonnet-5" },
+    { provider: "openai-codex", id: "gpt-5.6-terra" },
   ];
   const registry = {
     find: (provider: string, id: string) => models.find((model) => model.provider === provider && model.id === id),
-    getAll: () => models,
   };
 
-  const next = selectNextModel(
-    {
-      name: "default",
-      entries: [
-        { id: "anthropic/claude-sonnet-4-5" },
-        { id: "anthropic/claude-opus-4-6" },
-        { id: "openai-codex/gpt-5.4" },
-      ],
-    },
-    { provider: "anthropic", id: "claude-sonnet-4-5" },
+  const next = selectRouteModel(
+    ["openai-codex/gpt-5.6-terra"],
     registry,
     () => false,
   );
 
-  assert.deepEqual(next, { provider: "openai-codex", id: "gpt-5.4" });
+  assert.deepEqual(next, { provider: "openai-codex", id: "gpt-5.6-terra" });
 });
 
 test("Anthropic extra-usage exhaustion is classified as quota", () => {
