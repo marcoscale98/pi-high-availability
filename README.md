@@ -90,7 +90,7 @@ The live test requires Herdr, valid Anthropic and OpenAI credentials, and an Ant
 npm run test:e2e
 ```
 
-It creates an isolated temporary Pi configuration, opens a background Herdr tab, starts Pi with only this extension, sends a trivial prompt to Anthropic, and verifies the automatic switch to OpenAI. Override models with `HA_E2E_ANTHROPIC_MODEL` and `HA_E2E_OPENAI_MODEL`.
+It creates an isolated temporary Pi configuration, opens a background Herdr tab, starts Pi with only this extension, and verifies `anthropic/claude-haiku-4-5 → openai-codex/gpt-5.6-luna`. Override models with `HA_E2E_ANTHROPIC_MODEL` and `HA_E2E_OPENAI_MODEL`.
 
 ## License
 

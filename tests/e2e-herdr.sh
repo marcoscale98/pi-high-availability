@@ -9,8 +9,8 @@ fi
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 agent_dir=${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}
 auth_file=$agent_dir/auth.json
-anthropic_model=${HA_E2E_ANTHROPIC_MODEL:-anthropic/claude-sonnet-5}
-openai_model=${HA_E2E_OPENAI_MODEL:-openai-codex/gpt-5.6-terra}
+anthropic_model=${HA_E2E_ANTHROPIC_MODEL:-anthropic/claude-haiku-4-5}
+openai_model=${HA_E2E_OPENAI_MODEL:-openai-codex/gpt-5.6-luna}
 prompt=${HA_E2E_PROMPT:-ciao}
 test_agent_dir=$(mktemp -d)
 tab_id=
