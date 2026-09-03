@@ -89,6 +89,17 @@ The credential commands `/ha-rename`, `/ha-activate`, and `/ha-clear` no longer 
 
 Multi-account management is intentionally outside this extension. Use a dedicated extension such as [`Sarrius/pi-multi-account`](https://github.com/Sarrius/pi-multi-account) if you need it. Review third-party extensions before installation because Pi extensions run with your user permissions.
 
+## Live E2E test
+
+The live test requires Herdr, valid Anthropic and OpenAI credentials, and an Anthropic account currently out of quota:
+
+```bash
+npm run test:e2e
+```
+
+It creates an isolated temporary Pi configuration, opens a background Herdr tab, starts Pi with only this extension, sends a trivial prompt to Anthropic, and verifies the automatic switch to OpenAI. Override models with `HA_E2E_ANTHROPIC_MODEL` and `HA_E2E_OPENAI_MODEL`.
+
+
 ## License
 
 MIT
