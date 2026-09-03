@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { migrateConfig, selectNextModel } from "../extensions/ha-core.ts";
+import { classifyError, migrateConfig, selectNextModel } from "../extensions/ha-core.ts";
 
 test("legacy credential vault is removed from configuration", () => {
   const legacy = {
@@ -54,4 +54,11 @@ test("provider failover skips the current provider and selects the next availabl
   );
 
   assert.deepEqual(next, { provider: "openai-codex", id: "gpt-5.4" });
+});
+
+test("Anthropic extra-usage exhaustion is classified as quota", () => {
+  assert.equal(
+    classifyError("You're out of extra usage. Add more at claude.ai/settings/usage and keep going."),
+    "quota",
+  );
 });

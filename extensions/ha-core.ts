@@ -72,6 +72,7 @@ export function classifyError(errorMessage: string): "capacity" | "quota" | "aut
     message.includes("rate limit") ||
     message.includes("rate_limit") ||
     message.includes("usage limit") ||
+    message.includes("out of extra usage") ||
     message.includes("resource_exhausted") ||
     message.includes("too many requests")
   ) return "quota";
