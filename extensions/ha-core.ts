@@ -124,6 +124,14 @@ export function resolveModelId<T extends ModelRef>(
   return registry.find(modelId.slice(0, slash), modelId.slice(slash + 1));
 }
 
+export function listRouteCandidates(models: ModelRef[], exclude: string[] = []): string[] {
+  const skip = new Set(exclude);
+  const ids = new Set(
+    models.map((model) => `${model.provider}/${model.id}`).filter((id) => !skip.has(id)),
+  );
+  return [...ids].sort();
+}
+
 export function selectRouteModel<T extends ModelRef>(
   route: string[],
   registry: { find: (provider: string, modelId: string) => T | undefined },

@@ -19,7 +19,10 @@ pi install git:github.com/marcoscale98/pi-high-availability
 
 ## Configure routes
 
-Copy exact model IDs from `/model`, then configure one or more fallbacks for each source model:
+Run `/ha-route` with no arguments and pick the models from the selectors: first the source model,
+then one fallback at a time. Once at least one fallback is picked, choose `✓ Save route` to stop.
+
+You can also pass the IDs directly (copy them from `/model`):
 
 ```text
 /ha-route anthropic/claude-opus-5 openai-codex/gpt-5.6-sol
@@ -41,9 +44,10 @@ Inspect all routes with:
 
 Shows the configured routes and provider cooldowns.
 
-### `/ha-route <source> <fallback> [...]`
+### `/ha-route [<source> <fallback> ...]`
 
-Creates or replaces the ordered fallback list for a model.
+Creates or replaces the ordered fallback list for a model. Without arguments, it opens selectors
+listing the models available in Pi.
 
 ### `/ha-route-delete <source>`
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { classifyError, migrateConfig, selectRouteModel } from "../extensions/ha-core.ts";
+import { classifyError, listRouteCandidates, migrateConfig, selectRouteModel } from "../extensions/ha-core.ts";
 
 test("legacy credential vault is removed from configuration", () => {
   const legacy = {
@@ -52,4 +52,18 @@ test("Anthropic extra-usage exhaustion is classified as quota", () => {
     classifyError("You're out of extra usage. Add more at claude.ai/settings/usage and keep going."),
     "quota",
   );
+});
+
+test("route candidates are sorted, unique, and exclude already-picked models", () => {
+  const models = [
+    { provider: "openai-codex", id: "gpt-5.6-sol" },
+    { provider: "anthropic", id: "claude-opus-5" },
+    { provider: "openai-codex", id: "gpt-5.6-sol" },
+    { provider: "anthropic", id: "claude-haiku-4-5" },
+  ];
+
+  assert.deepEqual(listRouteCandidates(models, ["anthropic/claude-opus-5"]), [
+    "anthropic/claude-haiku-4-5",
+    "openai-codex/gpt-5.6-sol",
+  ]);
 });

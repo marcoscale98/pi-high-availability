@@ -8,6 +8,7 @@ import {
   getProviderExhaustionKey,
   isExhausted,
   markExhausted,
+  listRouteCandidates,
   migrateConfig,
   resolveModelId,
   selectRouteModel,
@@ -56,10 +57,40 @@ function loadConfig(): HaConfig | null {
 function routeHint(ctx?: ExtensionContext): string {
   const current = ctx?.model ? `${ctx.model.provider}/${ctx.model.id}` : "<source-provider/model-id>";
   return [
+    "Run /ha-route with no arguments to pick the models from a list.",
     "Usage: /ha-route <source-provider/model-id> <fallback-provider/model-id> [...]",
-    "Copy exact model IDs from /model.",
     `Example: /ha-route ${current} <fallback-provider/model-id>`,
   ].join("\n");
+}
+
+const SAVE_CHOICE = "✓ Save route";
+
+/** Interactive `/ha-route`: pick the source model, then one or more fallbacks in order. */
+async function pickRoute(ctx: ExtensionContext): Promise<string[] | undefined> {
+  const available = ctx.modelRegistry.getAvailable();
+  const models = available.length > 0 ? available : ctx.modelRegistry.getAll();
+  const candidates = listRouteCandidates(models);
+  if (candidates.length < 2) {
+    ctx.ui.notify(routeHint(ctx), "warning");
+    return undefined;
+  }
+
+  const source = await ctx.ui.select("HA: model to fail over from", candidates);
+  if (!source) return undefined;
+
+  const targets: string[] = [];
+  for (;;) {
+    const remaining = listRouteCandidates(models, [source, ...targets]);
+    if (remaining.length === 0) break;
+    const choice = await ctx.ui.select(
+      `HA: fallback ${targets.length + 1} for ${source}`,
+      targets.length > 0 ? [SAVE_CHOICE, ...remaining] : remaining,
+    );
+    if (!choice) return undefined;
+    if (choice === SAVE_CHOICE) break;
+    targets.push(choice);
+  }
+  return targets.length > 0 ? [source, ...targets] : undefined;
 }
 
 export default function extension(pi: ExtensionAPI): void {
@@ -110,7 +141,11 @@ export default function extension(pi: ExtensionAPI): void {
   pi.registerCommand("ha-route", {
     description: "Set fallbacks for a model",
     handler: async (args, ctx) => {
-      const [source, ...targets] = args.trim().split(/\s+/).filter(Boolean);
+      const words = args.trim().split(/\s+/).filter(Boolean);
+      const picked = words.length === 0 ? await pickRoute(ctx) : words;
+      if (!picked) return;
+
+      const [source, ...targets] = picked;
       if (!source || targets.length === 0) {
         ctx.ui.notify(routeHint(ctx), "warning");
         return;
