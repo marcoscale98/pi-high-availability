@@ -15,6 +15,7 @@ import {
   type ErrorAction,
   type ExhaustionEntry,
   type HaConfig,
+  type ModelRef,
 } from "./ha-core.ts";
 
 interface HaStateData {
@@ -65,24 +66,44 @@ function routeHint(ctx?: ExtensionContext): string {
 
 const SAVE_CHOICE = "✓ Save route";
 
+/**
+ * Show the filterable model picker. The TUI component is imported inside the factory so this
+ * module stays loadable (and testable) without the interactive UI packages.
+ */
+function pickModel(ctx: ExtensionContext, title: string, options: string[]): Promise<string | undefined> {
+  return ctx.ui.custom<string | undefined>(async (tui, theme, keybindings, done) => {
+    const { ModelPickerComponent } = await import("./model-picker.ts");
+    return new ModelPickerComponent(tui, theme, keybindings, options, title, done);
+  });
+}
+
+/**
+ * Models offered by the picker: the session model scope when configured (same set as
+ * `/scoped-models`), otherwise every model whose provider has configured auth.
+ */
+export function offerableModels(ctx: ExtensionContext): ModelRef[] {
+  if (ctx.scopedModels.length > 0) return ctx.scopedModels.map((scoped) => scoped.model);
+  return ctx.modelRegistry.getAvailable().filter((model) => ctx.modelRegistry.hasConfiguredAuth(model));
+}
+
 /** Interactive `/ha-route`: pick the source model, then one or more fallbacks in order. */
 async function pickRoute(ctx: ExtensionContext): Promise<string[] | undefined> {
-  const available = ctx.modelRegistry.getAvailable();
-  const models = available.length > 0 ? available : ctx.modelRegistry.getAll();
+  const models = offerableModels(ctx);
   const candidates = listRouteCandidates(models);
   if (candidates.length < 2) {
     ctx.ui.notify(routeHint(ctx), "warning");
     return undefined;
   }
 
-  const source = await ctx.ui.select("HA: model to fail over from", candidates);
+  const source = await pickModel(ctx, "HA: model to fail over from", candidates);
   if (!source) return undefined;
 
   const targets: string[] = [];
   for (;;) {
     const remaining = listRouteCandidates(models, [source, ...targets]);
     if (remaining.length === 0) break;
-    const choice = await ctx.ui.select(
+    const choice = await pickModel(
+      ctx,
       `HA: fallback ${targets.length + 1} for ${source}`,
       targets.length > 0 ? [SAVE_CHOICE, ...remaining] : remaining,
     );

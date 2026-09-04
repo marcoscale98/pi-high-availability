@@ -19,8 +19,12 @@ pi install git:github.com/marcoscale98/pi-high-availability
 
 ## Configure routes
 
-Run `/ha-route` with no arguments and pick the models from the selectors: first the source model,
-then one fallback at a time. Once at least one fallback is picked, choose `✓ Save route` to stop.
+Run `/ha-route` with no arguments and pick the models from the picker: first the source model, then
+one fallback at a time. Type to filter the list by substring. Once at least one fallback is picked,
+choose `✓ Save route` to stop.
+
+The picker offers the session model scope (`enabledModels` / `--models`, the same set as
+`/scoped-models`) and falls back to every model whose provider has configured auth.
 
 You can also pass the IDs directly (copy them from `/model`):
 
@@ -46,8 +50,8 @@ Shows the configured routes and provider cooldowns.
 
 ### `/ha-route [<source> <fallback> ...]`
 
-Creates or replaces the ordered fallback list for a model. Without arguments, it opens selectors
-listing the models available in Pi.
+Creates or replaces the ordered fallback list for a model. Without arguments, it opens a filterable
+picker over the models you are authenticated for.
 
 ### `/ha-route-delete <source>`
 
