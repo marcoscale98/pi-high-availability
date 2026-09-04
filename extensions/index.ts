@@ -15,8 +15,8 @@ import {
   type ErrorAction,
   type ExhaustionEntry,
   type HaConfig,
-  type ModelRef,
 } from "./ha-core.ts";
+import type { PickerView } from "./model-picker.ts";
 
 interface HaStateData {
   exhausted?: Record<string, ExhaustionEntry>;
@@ -70,42 +70,43 @@ const SAVE_CHOICE = "✓ Save route";
  * Show the filterable model picker. The TUI component is imported inside the factory so this
  * module stays loadable (and testable) without the interactive UI packages.
  */
-function pickModel(ctx: ExtensionContext, title: string, options: string[]): Promise<string | undefined> {
+function pickModel(ctx: ExtensionContext, title: string, views: PickerView[]): Promise<string | undefined> {
   return ctx.ui.custom<string | undefined>(async (tui, theme, keybindings, done) => {
     const { ModelPickerComponent } = await import("./model-picker.ts");
-    return new ModelPickerComponent(tui, theme, keybindings, options, title, done);
+    return new ModelPickerComponent(tui, theme, keybindings, views, title, done);
   });
 }
 
 /**
- * Models offered by the picker: the session model scope when configured (same set as
- * `/scoped-models`), otherwise every model whose provider has configured auth.
+ * Picker views, switchable with tab: the session model scope first when one is configured
+ * (same set as `/scoped-models`), then every model of a logged-in provider.
  */
-export function offerableModels(ctx: ExtensionContext): ModelRef[] {
-  if (ctx.scopedModels.length > 0) return ctx.scopedModels.map((scoped) => scoped.model);
-  return ctx.modelRegistry.getAvailable().filter((model) => ctx.modelRegistry.hasConfiguredAuth(model));
+export function pickerViews(ctx: ExtensionContext, exclude: string[] = [], extra: string[] = []): PickerView[] {
+  const scoped = listRouteCandidates(ctx.scopedModels.map((scoped) => scoped.model), exclude);
+  const views = scoped.length > 0 ? [{ label: "scoped models", options: scoped }] : [];
+  views.push({ label: "all logged-in models", options: listRouteCandidates(ctx.modelRegistry.getAvailable(), exclude) });
+  return views.map((view) => ({ ...view, options: [...extra, ...view.options] }));
 }
 
 /** Interactive `/ha-route`: pick the source model, then one or more fallbacks in order. */
 async function pickRoute(ctx: ExtensionContext): Promise<string[] | undefined> {
-  const models = offerableModels(ctx);
-  const candidates = listRouteCandidates(models);
-  if (candidates.length < 2) {
+  const loggedIn = listRouteCandidates(ctx.modelRegistry.getAvailable());
+  if (loggedIn.length < 2) {
     ctx.ui.notify(routeHint(ctx), "warning");
     return undefined;
   }
 
-  const source = await pickModel(ctx, "HA: model to fail over from", candidates);
+  const source = await pickModel(ctx, "HA: model to fail over from", pickerViews(ctx));
   if (!source) return undefined;
 
   const targets: string[] = [];
   for (;;) {
-    const remaining = listRouteCandidates(models, [source, ...targets]);
-    if (remaining.length === 0) break;
+    const exclude = [source, ...targets];
+    if (listRouteCandidates(ctx.modelRegistry.getAvailable(), exclude).length === 0) break;
     const choice = await pickModel(
       ctx,
       `HA: fallback ${targets.length + 1} for ${source}`,
-      targets.length > 0 ? [SAVE_CHOICE, ...remaining] : remaining,
+      pickerViews(ctx, exclude, targets.length > 0 ? [SAVE_CHOICE] : []),
     );
     if (!choice) return undefined;
     if (choice === SAVE_CHOICE) break;

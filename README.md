@@ -23,8 +23,9 @@ Run `/ha-route` with no arguments and pick the models from the picker: first the
 one fallback at a time. Type to filter the list by substring. Once at least one fallback is picked,
 choose `✓ Save route` to stop.
 
-The picker offers the session model scope (`enabledModels` / `--models`, the same set as
-`/scoped-models`) and falls back to every model whose provider has configured auth.
+The picker starts on the session model scope (`enabledModels` / `--models`, the same set as
+`/scoped-models`) and switches to every model of a logged-in provider with `tab`. The filter text is
+kept across the switch. Without a configured scope there is a single view with all logged-in models.
 
 You can also pass the IDs directly (copy them from `/model`):
 
@@ -51,7 +52,7 @@ Shows the configured routes and provider cooldowns.
 ### `/ha-route [<source> <fallback> ...]`
 
 Creates or replaces the ordered fallback list for a model. Without arguments, it opens a filterable
-picker over the models you are authenticated for.
+picker over your scoped models, with `tab` to switch to all logged-in models.
 
 ### `/ha-route-delete <source>`
 

@@ -7,7 +7,7 @@ import test from "node:test";
 const agentDir = mkdtempSync(join(tmpdir(), "ha-route-"));
 process.env.PI_CODING_AGENT_DIR = agentDir;
 
-const { default: extension, offerableModels } = await import("../extensions/index.ts");
+const { default: extension, pickerViews } = await import("../extensions/index.ts");
 
 const models = [
   { provider: "anthropic", id: "claude-opus-5" },
@@ -33,7 +33,6 @@ function harness(choices: (string | undefined)[], available = models) {
     scopedModels,
     modelRegistry: {
       getAvailable: () => available,
-      hasConfiguredAuth: () => true,
       find: (provider: string, id: string) =>
         models.find((model) => model.provider === provider && model.id === id),
     },
@@ -81,7 +80,7 @@ test("save choice ends the chain early", async () => {
   assert.deepEqual(routes()["openai-codex/gpt-5.6-sol"], ["anthropic/claude-opus-5"]);
 });
 
-test("models without configured auth are never offered", async () => {
+test("a single logged-in model cannot form a route", async () => {
   const before = readFileSync(join(agentDir, "ha.json"), "utf8");
   const { run, prompts, notices } = harness(["anthropic/claude-opus-5"], [models[0]!]);
 
@@ -92,25 +91,40 @@ test("models without configured auth are never offered", async () => {
   assert.equal(readFileSync(join(agentDir, "ha.json"), "utf8"), before);
 });
 
-test("the session model scope wins over the full available catalogue", () => {
+test("the scope is the first view and every logged-in model the second", () => {
   const ctx = {
-    scopedModels: [{ model: models[1]! }, { model: models[2]! }],
-    modelRegistry: { getAvailable: () => models, hasConfiguredAuth: () => true },
+    scopedModels: [{ model: models[1]! }],
+    modelRegistry: { getAvailable: () => models },
   };
 
-  assert.deepEqual(offerableModels(ctx as never), [models[1], models[2]]);
+  assert.deepEqual(pickerViews(ctx as never), [
+    { label: "scoped models", options: ["openai-codex/gpt-5.6-sol"] },
+    {
+      label: "all logged-in models",
+      options: ["anthropic/claude-opus-5", "openai-codex/gpt-5.6-sol", "openai-codex/gpt-5.6-terra"],
+    },
+  ]);
 });
 
-test("without a model scope, only models with configured auth are offered", () => {
+test("without a scope the picker has a single view", () => {
+  const ctx = { scopedModels: [], modelRegistry: { getAvailable: () => models } };
+
+  assert.deepEqual(pickerViews(ctx as never).map((view) => view.label), ["all logged-in models"]);
+});
+
+test("exclusions and extra entries apply to every view", () => {
   const ctx = {
-    scopedModels: [],
-    modelRegistry: {
-      getAvailable: () => models,
-      hasConfiguredAuth: (model: (typeof models)[number]) => model.provider === "anthropic",
-    },
+    scopedModels: [{ model: models[1]! }, { model: models[2]! }],
+    modelRegistry: { getAvailable: () => models },
   };
 
-  assert.deepEqual(offerableModels(ctx as never), [models[0]]);
+  assert.deepEqual(pickerViews(ctx as never, ["openai-codex/gpt-5.6-sol"], ["\u2713 Save route"]), [
+    { label: "scoped models", options: ["\u2713 Save route", "openai-codex/gpt-5.6-terra"] },
+    {
+      label: "all logged-in models",
+      options: ["\u2713 Save route", "anthropic/claude-opus-5", "openai-codex/gpt-5.6-terra"],
+    },
+  ]);
 });
 
 test("cancelling the source picker writes nothing", async () => {
