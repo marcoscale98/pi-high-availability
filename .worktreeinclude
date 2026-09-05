@@ -1,0 +1,5 @@
+/.agents/
+/.claude/
+/.pi/
+/.playwright-cli/
+/skills-lock.json
