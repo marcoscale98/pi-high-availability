@@ -243,6 +243,11 @@ export default function extension(pi: ExtensionAPI): void {
       pi.sendUserMessage(lastUser.message.content, { deliverAs: "steer" });
     };
 
+    const continueAfterFailover = () => {
+      state.retrying = true;
+      pi.sendUserMessage("continue", { deliverAs: "steer" });
+    };
+
     if (action === "retry") {
       const delay = handling.retryTimeoutMs ?? 300_000;
       ctx.ui.notify(`[HA] ${errorType} error; retrying in ${Math.round(delay / 1000)}s.`, "warning");
@@ -264,7 +269,7 @@ export default function extension(pi: ExtensionAPI): void {
       if (await pi.setModel(next)) {
         ctx.ui.notify(`[HA] Failover: ${failedProvider} → ${next.provider}/${next.id}`, "warning");
         persistState();
-        retry();
+        continueAfterFailover();
         return;
       }
       markExhausted(state.exhausted, getProviderExhaustionKey(next.provider), cooldown);

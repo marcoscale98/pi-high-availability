@@ -7,7 +7,7 @@ A small [Pi](https://github.com/earendil-works/pi) extension that retries a fail
 - Detects quota, capacity, and authentication errors.
 - Looks up the route for the failed model.
 - Switches to the first available fallback.
-- Resends the last user message.
+- Sends `continue` to the fallback model.
 
 Pi remains the sole owner of credentials in `~/.pi/agent/auth.json`. This extension never reads, copies, renames, or writes credentials, so logging in again does not require any HA maintenance.
 

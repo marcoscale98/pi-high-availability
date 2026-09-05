@@ -57,5 +57,5 @@ test("legacy credentials are removed and quota failure follows the model route w
   assert.equal("credentials" in JSON.parse(readFileSync(configPath, "utf8")), false);
   assert.equal(readFileSync(authPath, "utf8"), '{"anthropic":{"type":"oauth","access":"keep-me"}}');
   assert.deepEqual(selected, [models[1]]);
-  assert.deepEqual(retried, ["try again"]);
+  assert.deepEqual(retried, ["continue"]);
 });
