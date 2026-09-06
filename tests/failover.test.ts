@@ -59,3 +59,146 @@ test("legacy credentials are removed and quota failure follows the model route w
   assert.deepEqual(selected, [models[1]]);
   assert.deepEqual(retried, ["continue"]);
 });
+
+test("a retry-after response controls the provider cooldown", async () => {
+  const agentDir = mkdtempSync(join(tmpdir(), "pi-ha-agent-"));
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  const configPath = join(agentDir, "ha.json");
+  writeFileSync(configPath, JSON.stringify({
+    defaultCooldownMs: 900_000,
+    routes: {
+      "anthropic/claude-sonnet-5": ["openai-codex/gpt-5.6-terra"],
+    },
+  }));
+
+  const events = new Map<string, Function>();
+  const entries: unknown[] = [];
+  const models = [
+    { provider: "anthropic", id: "claude-sonnet-5" },
+    { provider: "openai-codex", id: "gpt-5.6-terra" },
+  ];
+  const pi = {
+    on(name: string, handler: Function) { events.set(name, handler); },
+    registerCommand() {},
+    appendEntry(_type: string, data: unknown) { entries.push(data); },
+    async setModel() { return true; },
+    sendUserMessage() {},
+  };
+  const { default: extension } = await import(`../extensions/index.ts?retry-after=${Date.now()}`);
+  extension(pi as never);
+
+  const ctx = {
+    model: models[0],
+    modelRegistry: {
+      find: (provider: string, id: string) => models.find((model) => model.provider === provider && model.id === id),
+      getAll: () => models,
+    },
+    sessionManager: {
+      getEntries: () => [],
+      getBranch: () => [{ type: "message", message: { role: "user", content: "try again" } }],
+    },
+    ui: { notify() {} },
+  };
+
+  await events.get("session_start")?.({}, ctx);
+  await events.get("after_provider_response")?.({ status: 429, headers: { "retry-after": "120" } }, ctx);
+  await events.get("turn_end")?.({ message: { role: "assistant", errorMessage: "429 rate limit" } }, ctx);
+
+  assert.equal(
+    (entries.at(-1) as { exhausted: Record<string, { cooldownMs: number }> }).exhausted["provider:anthropic"].cooldownMs,
+    120_000,
+  );
+});
+
+test("the configured cooldown applies without retry-after", async () => {
+  const agentDir = mkdtempSync(join(tmpdir(), "pi-ha-agent-"));
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  writeFileSync(join(agentDir, "ha.json"), JSON.stringify({
+    defaultCooldownMs: 900_000,
+    routes: { "anthropic/claude-sonnet-5": ["openai-codex/gpt-5.6-terra"] },
+  }));
+
+  const events = new Map<string, Function>();
+  const entries: unknown[] = [];
+  const models = [
+    { provider: "anthropic", id: "claude-sonnet-5" },
+    { provider: "openai-codex", id: "gpt-5.6-terra" },
+  ];
+  const pi = {
+    on(name: string, handler: Function) { events.set(name, handler); },
+    registerCommand() {},
+    appendEntry(_type: string, data: unknown) { entries.push(data); },
+    async setModel() { return true; },
+    sendUserMessage() {},
+  };
+  const { default: extension } = await import(`../extensions/index.ts?fallback=${Date.now()}`);
+  extension(pi as never);
+
+  const ctx = {
+    model: models[0],
+    modelRegistry: {
+      find: (provider: string, id: string) => models.find((model) => model.provider === provider && model.id === id),
+      getAll: () => models,
+    },
+    sessionManager: {
+      getEntries: () => [],
+      getBranch: () => [{ type: "message", message: { role: "user", content: "try again" } }],
+    },
+    ui: { notify() {} },
+  };
+
+  await events.get("session_start")?.({}, ctx);
+  await events.get("turn_end")?.({ message: { role: "assistant", errorMessage: "429 rate limit" } }, ctx);
+
+  assert.equal(
+    (entries.at(-1) as { exhausted: Record<string, { cooldownMs: number }> }).exhausted["provider:anthropic"].cooldownMs,
+    900_000,
+  );
+});
+
+test("a retry-after response controls a capacity failover cooldown", async () => {
+  const agentDir = mkdtempSync(join(tmpdir(), "pi-ha-agent-"));
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  writeFileSync(join(agentDir, "ha.json"), JSON.stringify({
+    defaultCooldownMs: 900_000,
+    routes: { "anthropic/claude-sonnet-5": ["openai-codex/gpt-5.6-terra"] },
+  }));
+
+  const events = new Map<string, Function>();
+  const entries: unknown[] = [];
+  const models = [
+    { provider: "anthropic", id: "claude-sonnet-5" },
+    { provider: "openai-codex", id: "gpt-5.6-terra" },
+  ];
+  const pi = {
+    on(name: string, handler: Function) { events.set(name, handler); },
+    registerCommand() {},
+    appendEntry(_type: string, data: unknown) { entries.push(data); },
+    async setModel() { return true; },
+    sendUserMessage() {},
+  };
+  const { default: extension } = await import(`../extensions/index.ts?capacity=${Date.now()}`);
+  extension(pi as never);
+
+  const ctx = {
+    model: models[0],
+    modelRegistry: {
+      find: (provider: string, id: string) => models.find((model) => model.provider === provider && model.id === id),
+      getAll: () => models,
+    },
+    sessionManager: {
+      getEntries: () => [],
+      getBranch: () => [{ type: "message", message: { role: "user", content: "try again" } }],
+    },
+    ui: { notify() {} },
+  };
+
+  await events.get("session_start")?.({}, ctx);
+  await events.get("after_provider_response")?.({ status: 503, headers: { "retry-after": "120" } }, ctx);
+  await events.get("turn_end")?.({ message: { role: "assistant", errorMessage: "503 service temporarily unavailable" } }, ctx);
+
+  assert.equal(
+    (entries.at(-1) as { exhausted: Record<string, { cooldownMs: number }> }).exhausted["provider:anthropic"].cooldownMs,
+    120_000,
+  );
+});

@@ -26,6 +26,7 @@ const AGENT_DIR = process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "age
 const CONFIG_PATH = join(AGENT_DIR, "ha.json");
 const state = {
   exhausted: new Map<string, ExhaustionEntry>(),
+  retryAfterMs: new Map<string, number>(),
   retriesThisTurn: 0,
   retrying: false,
 };
@@ -53,6 +54,15 @@ function loadConfig(): HaConfig | null {
     config = null;
     return null;
   }
+}
+
+function parseRetryAfterMs(headers: Record<string, string>): number | undefined {
+  const value = Object.entries(headers).find(([name]) => name.toLowerCase() === "retry-after")?.[1];
+  if (!value) return undefined;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1_000;
+  const retryAt = Date.parse(value);
+  return Number.isNaN(retryAt) ? undefined : Math.max(0, retryAt - Date.now());
 }
 
 function routeHint(ctx?: ExtensionContext): string {
@@ -206,10 +216,22 @@ export default function extension(pi: ExtensionAPI): void {
     state.retrying = false;
   });
 
+  pi.on("after_provider_response", (event, ctx) => {
+    if (event.status < 400 || !ctx.model) return;
+    const retryAfterMs = parseRetryAfterMs(event.headers);
+    if (retryAfterMs !== undefined) {
+      state.retryAfterMs.set(getProviderExhaustionKey(ctx.model.provider), retryAfterMs);
+    }
+  });
+
   pi.on("turn_end", async (event, ctx) => {
     const loaded = config ?? loadConfig();
     if (!loaded || event.message.role !== "assistant" || !ctx.model) return;
 
+    const failedProvider = ctx.model.provider;
+    const failedProviderKey = getProviderExhaustionKey(failedProvider);
+    const retryAfterMs = state.retryAfterMs.get(failedProviderKey);
+    state.retryAfterMs.delete(failedProviderKey);
     const errorType = classifyError(event.message.errorMessage ?? "");
     if (!errorType) return;
 
@@ -255,9 +277,8 @@ export default function extension(pi: ExtensionAPI): void {
       return;
     }
 
-    const failedProvider = ctx.model.provider;
-    const cooldown = loaded.defaultCooldownMs ?? 3_600_000;
-    markExhausted(state.exhausted, getProviderExhaustionKey(failedProvider), cooldown);
+    const cooldown = retryAfterMs ?? loaded.defaultCooldownMs ?? 3_600_000;
+    markExhausted(state.exhausted, failedProviderKey, cooldown);
 
     while (true) {
       const next = selectRouteModel(
