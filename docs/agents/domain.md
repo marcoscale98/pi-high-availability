@@ -1,12 +1,12 @@
-# Domain docs
+# Documentazione del dominio
 
-## Before exploring
+## Prima dell'esplorazione
 
-Read `CONTEXT.md` at the repository root and ADRs in `docs/adr/` that concern the area being explored. If these files do not exist, proceed silently. Create them only when `/domain-modeling` records terminology or a decision.
+Leggi `CONTEXT.md` nella root del repository e gli ADR in `docs/adr/` pertinenti all'area esplorata. Se questi file non esistono, procedi senza ulteriori azioni. Creali solo quando `/domain-modeling` registra terminologia o una decisione.
 
-## Layout
+## Struttura
 
-This is a single-context repository:
+Questo è un repository a contesto singolo:
 
 ```text
 /
@@ -14,4 +14,4 @@ This is a single-context repository:
 └── docs/adr/
 ```
 
-Use the vocabulary defined in `CONTEXT.md` in issues, proposals, tests, and implementation. Surface any conflict with an existing ADR explicitly rather than silently overriding it.
+Usa il vocabolario definito in `CONTEXT.md` nelle issue, nelle proposte, nei test e nelle implementazioni. Segnala esplicitamente ogni conflitto con un ADR esistente invece di sovrascriverlo in modo implicito.

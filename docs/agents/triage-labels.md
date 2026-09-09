@@ -1,13 +1,13 @@
-# Triage labels
+# Etichette di triage
 
-The skills use five canonical triage roles. This table maps each role to the GitHub label used in this repository.
+Le skill usano cinque ruoli canonici di triage. Questa tabella associa ogni ruolo all'etichetta GitHub usata in questo repository.
 
-| Canonical role | GitHub label | Meaning |
+| Ruolo canonico | Etichetta GitHub | Significato |
 | --- | --- | --- |
-| `needs-triage` | `needs-triage` | Maintainer evaluation is required. |
-| `needs-info` | `needs-info` | Waiting for reporter information. |
-| `ready-for-agent` | `ready-for-planning` | Fully specified and ready for planning. |
-| `ready-for-human` | `ready-for-human` | Requires human implementation. |
-| `wontfix` | `wontfix` | Will not be actioned. |
+| `needs-triage` | `needs-triage` | È necessaria la valutazione del maintainer. |
+| `needs-info` | `needs-info` | In attesa di informazioni dal segnalatore. |
+| `ready-for-agent` | `ready-for-planning` | Specificato completamente e pronto per la pianificazione. |
+| `ready-for-human` | `ready-for-human` | Richiede l'implementazione da parte di una persona. |
+| `wontfix` | `wontfix` | Non verrà gestito. |
 
-When a skill names a canonical role, apply its corresponding GitHub label.
+Quando una skill nomina un ruolo canonico, applica la corrispondente etichetta GitHub.

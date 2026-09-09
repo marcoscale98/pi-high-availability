@@ -1,19 +1,19 @@
-# Repository status
+# Stato del repository
 
-This repository is an independent project maintained at `marcoscale98/pi-high-availability`; it no longer tracks `vekexasia/pi-high-availability` as a fork.
+Questo è un progetto indipendente mantenuto in `marcoscale98/pi-high-availability`; non segue più `vekexasia/pi-high-availability` come fork.
 
-Use `origin` as the canonical repository for issues, pull requests, and remote operations. Add or use an `upstream` remote only when explicitly requested.
+Usa `origin` come repository canonico per issue, pull request e operazioni remote. Aggiungi o usa un remote `upstream` solo su richiesta esplicita.
 
-## Agent skills
+## Skill degli agenti
 
-### Issue tracker
+### Tracker delle issue
 
-Issues are tracked on GitHub in `marcoscale98/pi-high-availability`. See `docs/agents/issue-tracker.md`.
+Le issue sono gestite su GitHub in `marcoscale98/pi-high-availability`. Consulta `docs/agents/issue-tracker.md`.
 
-### Triage labels
+### Etichette di triage
 
-`ready-for-agent` maps to `ready-for-planning`; the remaining roles use their standard labels. See `docs/agents/triage-labels.md`.
+`ready-for-agent` corrisponde a `ready-for-planning`; gli altri ruoli usano le etichette standard. Consulta `docs/agents/triage-labels.md`.
 
-### Domain docs
+### Documentazione del dominio
 
-This repository uses a single-context layout. See `docs/agents/domain.md`.
+Questo repository usa una struttura a contesto singolo. Consulta `docs/agents/domain.md`.

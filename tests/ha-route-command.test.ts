@@ -20,6 +20,7 @@ function harness(
   available = models,
   initialRoutes: Record<string, string[]> = {},
   confirmation = true,
+  hooks: { onPrompt?: (count: number) => void; onConfirm?: () => void } = {},
 ) {
   writeFileSync(join(agentDir, "ha.json"), JSON.stringify({ routes: initialRoutes }));
   const scopedModels: { model: (typeof models)[number] }[] = [];
@@ -47,10 +48,12 @@ function harness(
       // The real picker renders a TUI component; the handler only needs its resolved choice.
       async custom() {
         prompts.push("picker");
+        hooks.onPrompt?.(prompts.length);
         return choices.shift();
       },
       async confirm(title: string, message: string) {
         confirmations.push(`${title}: ${message}`);
+        hooks.onConfirm?.();
         return confirmation;
       },
       notify(message: string) {
@@ -108,6 +111,30 @@ test("existing routes can be edited interactively", async () => {
   assert.equal(prompts.length, 4);
 });
 
+test("interactive editing preserves routes added during picking", async () => {
+  const source = "anthropic/claude-opus-5";
+  const otherSource = "openai-codex/gpt-5.6-sol";
+  const oldFallback = "openai-codex/gpt-5.6-terra";
+  const newFallback = "openai-codex/gpt-5.6-sol";
+  const { run } = harness(
+    ["Edit route", source, newFallback, "✓ Save route"],
+    models,
+    { [source]: [oldFallback] },
+    true,
+    {
+      onPrompt: (count) => {
+        if (count === 3) writeFileSync(join(agentDir, "ha.json"), JSON.stringify({
+          routes: { [source]: [oldFallback], [otherSource]: [source] },
+        }));
+      },
+    },
+  );
+
+  await run();
+
+  assert.deepEqual(routes(), { [source]: [newFallback], [otherSource]: [source] });
+});
+
 test("an existing route can branch into interactive creation", async () => {
   const existingSource = "anthropic/claude-opus-5";
   const newSource = "openai-codex/gpt-5.6-sol";
@@ -124,6 +151,39 @@ test("an existing route can branch into interactive creation", async () => {
   assert.deepEqual(routes()[existingSource], [fallback]);
 });
 
+test("cancelling the interactive edit-route picker leaves the route unchanged", async () => {
+  const source = "anthropic/claude-opus-5";
+  const fallback = "openai-codex/gpt-5.6-sol";
+  const { run, prompts, notices } = harness(
+    ["Edit route", undefined],
+    models,
+    { [source]: [fallback] },
+  );
+
+  await run();
+
+  assert.deepEqual(routes()[source], [fallback]);
+  assert.equal(prompts.length, 2);
+  assert.deepEqual(notices, []);
+});
+
+test("cancelling the interactive delete-route picker leaves the route unchanged", async () => {
+  const source = "anthropic/claude-opus-5";
+  const fallback = "openai-codex/gpt-5.6-sol";
+  const { run, prompts, notices, confirmations } = harness(
+    ["Delete route", undefined],
+    models,
+    { [source]: [fallback] },
+  );
+
+  await run();
+
+  assert.deepEqual(routes()[source], [fallback]);
+  assert.equal(prompts.length, 2);
+  assert.deepEqual(confirmations, []);
+  assert.deepEqual(notices, []);
+});
+
 test("existing routes can be deleted after confirmation", async () => {
   const source = "anthropic/claude-opus-5";
   const { run, prompts, notices, confirmations } = harness(
@@ -138,6 +198,27 @@ test("existing routes can be deleted after confirmation", async () => {
   assert.equal(prompts.length, 2);
   assert.deepEqual(confirmations, [`Delete route: Delete '${source}'?`]);
   assert.deepEqual(notices, [`[HA] Route '${source}' deleted.`]);
+});
+
+test("interactive deletion preserves routes added during confirmation", async () => {
+  const source = "anthropic/claude-opus-5";
+  const otherSource = "openai-codex/gpt-5.6-sol";
+  const fallback = "openai-codex/gpt-5.6-terra";
+  const { run } = harness(
+    ["Delete route", source],
+    models,
+    { [source]: [fallback] },
+    true,
+    {
+      onConfirm: () => writeFileSync(join(agentDir, "ha.json"), JSON.stringify({
+        routes: { [source]: [fallback], [otherSource]: [source] },
+      })),
+    },
+  );
+
+  await run();
+
+  assert.deepEqual(routes(), { [otherSource]: [source] });
 });
 
 test("cancelling interactive deletion leaves the route unchanged", async () => {
@@ -216,8 +297,8 @@ test("exclusions and extra entries apply to every view", () => {
 });
 
 test("cancelling the source picker writes nothing", async () => {
-  const before = readFileSync(join(agentDir, "ha.json"), "utf8");
   const { run, notices } = harness([undefined]);
+  const before = readFileSync(join(agentDir, "ha.json"), "utf8");
 
   await run();
 

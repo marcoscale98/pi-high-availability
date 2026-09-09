@@ -1,18 +1,18 @@
-# Issue tracker: GitHub
+# Tracker delle issue: GitHub
 
-Issues for this repository live in GitHub at `marcoscale98/pi-high-availability`. Use the `gh` CLI for all issue operations.
+Le issue di questo repository sono gestite su GitHub in `marcoscale98/pi-high-availability`. Usa la CLI `gh` per tutte le operazioni sulle issue.
 
-## Conventions
+## Convenzioni
 
-- Create: `gh issue create --title "..." --body "..."`.
-- Read: `gh issue view <number> --comments`.
-- List: `gh issue list --state open` with appropriate `--label` filters.
-- Comment: `gh issue comment <number> --body "..."`.
-- Label: `gh issue edit <number> --add-label "..."` or `--remove-label "..."`.
-- Close: `gh issue close <number> --comment "..."`.
+- Crea: `gh issue create --title "..." --body "..."`.
+- Leggi: `gh issue view <number> --comments`.
+- Elenca: `gh issue list --state open` con i filtri `--label` appropriati.
+- Commenta: `gh issue comment <number> --body "..."`.
+- Applica un'etichetta: `gh issue edit <number> --add-label "..."` o `--remove-label "..."`.
+- Chiudi: `gh issue close <number> --comment "..."`.
 
-## Pull requests as a triage surface
+## Pull request come superficie di triage
 
-**PRs as a request surface: no.**
+**Le PR come superficie per le richieste: no.**
 
-When a skill says to publish to the issue tracker, create a GitHub issue. When it says to fetch a ticket, run `gh issue view <number> --comments`.
+Quando una skill indica di pubblicare nel tracker delle issue, crea una issue GitHub. Quando indica di recuperare un ticket, esegui `gh issue view <number> --comments`.

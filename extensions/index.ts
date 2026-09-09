@@ -202,10 +202,12 @@ export default function extension(pi: ExtensionAPI): void {
       if (!picked) return;
 
       if (!Array.isArray(picked)) {
-        if (!loaded?.routes[picked.deleteSource]) return;
+        if (!loadConfig()?.routes[picked.deleteSource]) return;
         if (!await ctx.ui.confirm("Delete route", `Delete '${picked.deleteSource}'?`)) return;
-        delete loaded.routes[picked.deleteSource];
-        saveConfig(loaded);
+        const latest = loadConfig();
+        if (!latest?.routes[picked.deleteSource]) return;
+        delete latest.routes[picked.deleteSource];
+        saveConfig(latest);
         ctx.ui.notify(`[HA] Route '${picked.deleteSource}' deleted.`, "info");
         return;
       }
@@ -216,7 +218,7 @@ export default function extension(pi: ExtensionAPI): void {
         return;
       }
 
-      loaded ??= loadConfig() ?? { routes: {}, defaultCooldownMs: 3_600_000 };
+      loaded = loadConfig() ?? { routes: {}, defaultCooldownMs: 3_600_000 };
       for (const id of [source, ...targets]) {
         if (!resolveModelId(id, ctx.modelRegistry)) {
           ctx.ui.notify(`[HA] Model '${id}' not found. Copy its exact ID from /model.`, "warning");
