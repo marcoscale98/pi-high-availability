@@ -75,6 +75,9 @@ function routeHint(ctx?: ExtensionContext): string {
 }
 
 const SAVE_CHOICE = "✓ Save route";
+const CREATE_ROUTE_CHOICE = "Create route";
+const EDIT_ROUTE_CHOICE = "Edit route";
+const DELETE_ROUTE_CHOICE = "Delete route";
 
 /**
  * Show the filterable model picker. The TUI component is imported inside the factory so this
@@ -98,17 +101,8 @@ export function pickerViews(ctx: ExtensionContext, exclude: string[] = [], extra
   return views.map((view) => ({ ...view, options: [...extra, ...view.options] }));
 }
 
-/** Interactive `/ha-route`: pick the source model, then one or more fallbacks in order. */
-async function pickRoute(ctx: ExtensionContext): Promise<string[] | undefined> {
-  const loggedIn = listRouteCandidates(ctx.modelRegistry.getAvailable());
-  if (loggedIn.length < 2) {
-    ctx.ui.notify(routeHint(ctx), "warning");
-    return undefined;
-  }
-
-  const source = await pickModel(ctx, "HA: model to fail over from", pickerViews(ctx));
-  if (!source) return undefined;
-
+/** Pick one or more fallbacks for a selected source model. */
+async function pickFallbacks(ctx: ExtensionContext, source: string): Promise<string[] | undefined> {
   const targets: string[] = [];
   for (;;) {
     const exclude = [source, ...targets];
@@ -122,7 +116,26 @@ async function pickRoute(ctx: ExtensionContext): Promise<string[] | undefined> {
     if (choice === SAVE_CHOICE) break;
     targets.push(choice);
   }
-  return targets.length > 0 ? [source, ...targets] : undefined;
+  return targets.length > 0 ? targets : undefined;
+}
+
+/** Interactive `/ha-route`: pick the source model, then one or more fallbacks in order. */
+async function pickRoute(ctx: ExtensionContext): Promise<string[] | undefined> {
+  const loggedIn = listRouteCandidates(ctx.modelRegistry.getAvailable());
+  if (loggedIn.length < 2) {
+    ctx.ui.notify(routeHint(ctx), "warning");
+    return undefined;
+  }
+
+  const source = await pickModel(ctx, "HA: model to fail over from", pickerViews(ctx));
+  if (!source) return undefined;
+
+  const targets = await pickFallbacks(ctx, source);
+  return targets ? [source, ...targets] : undefined;
+}
+
+async function pickConfiguredRoute(ctx: ExtensionContext, routes: Record<string, string[]>): Promise<string | undefined> {
+  return pickModel(ctx, "HA: route", [{ label: "configured routes", options: Object.keys(routes).sort() }]);
 }
 
 export default function extension(pi: ExtensionAPI): void {
@@ -174,7 +187,37 @@ export default function extension(pi: ExtensionAPI): void {
     description: "Set fallbacks for a model",
     handler: async (args, ctx) => {
       const words = args.trim().split(/\s+/).filter(Boolean);
-      const picked = words.length === 0 ? await pickRoute(ctx) : words;
+      let picked: string[] | undefined;
+      if (words.length > 0) {
+        picked = words;
+      } else {
+        const existing = loadConfig();
+        const routes = existing?.routes ?? {};
+        if (Object.keys(routes).length === 0) {
+          picked = await pickRoute(ctx);
+        } else {
+          const action = await pickModel(ctx, "HA: route action", [{
+            label: "actions",
+            options: [CREATE_ROUTE_CHOICE, EDIT_ROUTE_CHOICE, DELETE_ROUTE_CHOICE],
+          }]);
+          if (!action) return;
+          if (action === CREATE_ROUTE_CHOICE) {
+            picked = await pickRoute(ctx);
+          } else {
+            const source = await pickConfiguredRoute(ctx, routes);
+            if (!source) return;
+            if (action === DELETE_ROUTE_CHOICE) {
+              if (!await ctx.ui.confirm("Delete route", `Delete '${source}'?`)) return;
+              delete routes[source];
+              saveConfig(existing!);
+              ctx.ui.notify(`[HA] Route '${source}' deleted.`, "info");
+              return;
+            }
+            const targets = await pickFallbacks(ctx, source);
+            picked = targets ? [source, ...targets] : undefined;
+          }
+        }
+      }
       if (!picked) return;
 
       const [source, ...targets] = picked;

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -15,7 +15,7 @@ const models = [
   { provider: "openai-codex", id: "gpt-5.6-terra" },
 ];
 
-function harness(choices: (string | undefined)[], available = models) {
+function harness(choices: (string | undefined)[], available = models, confirmations: boolean[] = []) {
   const scopedModels: { model: (typeof models)[number] }[] = [];
   const handlers = new Map<string, (args: string, ctx: unknown) => Promise<void>>();
   const pi = {
@@ -29,6 +29,7 @@ function harness(choices: (string | undefined)[], available = models) {
 
   const prompts: string[] = [];
   const notices: string[] = [];
+  const confirmationPrompts: string[] = [];
   const ctx = {
     scopedModels,
     modelRegistry: {
@@ -42,17 +43,26 @@ function harness(choices: (string | undefined)[], available = models) {
         prompts.push("picker");
         return choices.shift();
       },
+      async confirm(title: string, message: string) {
+        confirmationPrompts.push(`${title}: ${message}`);
+        return confirmations.shift() ?? false;
+      },
       notify(message: string) {
         notices.push(message);
       },
     },
   };
-  return { run: () => handlers.get("ha-route")!("", ctx), prompts, notices };
+  return { run: () => handlers.get("ha-route")!("", ctx), prompts, notices, confirmationPrompts };
 }
 
+const setRoutes = (routes: Record<string, string[]>) => writeFileSync(
+  join(agentDir, "ha.json"),
+  JSON.stringify({ routes }),
+);
 const routes = () => JSON.parse(readFileSync(join(agentDir, "ha.json"), "utf8")).routes;
 
 test("/ha-route without arguments saves the picked chain", async () => {
+  setRoutes({});
   const { run, prompts } = harness([
     "anthropic/claude-opus-5",
     "openai-codex/gpt-5.6-sol",
@@ -69,7 +79,9 @@ test("/ha-route without arguments saves the picked chain", async () => {
 });
 
 test("save choice ends the chain early", async () => {
+  setRoutes({ "anthropic/claude-opus-5": ["openai-codex/gpt-5.6-terra"] });
   const { run } = harness([
+    "Create route",
     "openai-codex/gpt-5.6-sol",
     "anthropic/claude-opus-5",
     "✓ Save route",
@@ -80,7 +92,75 @@ test("save choice ends the chain early", async () => {
   assert.deepEqual(routes()["openai-codex/gpt-5.6-sol"], ["anthropic/claude-opus-5"]);
 });
 
+test("an existing route can be selected and edited", async () => {
+  setRoutes({ "anthropic/claude-opus-5": ["openai-codex/gpt-5.6-sol"] });
+  const { run } = harness([
+    "Edit route",
+    "anthropic/claude-opus-5",
+    "openai-codex/gpt-5.6-terra",
+    "openai-codex/gpt-5.6-sol",
+    "✓ Save route",
+  ]);
+
+  await run();
+
+  assert.deepEqual(routes()["anthropic/claude-opus-5"], [
+    "openai-codex/gpt-5.6-terra",
+    "openai-codex/gpt-5.6-sol",
+  ]);
+});
+
+test("an existing route can be deleted after confirmation", async () => {
+  setRoutes({
+    "anthropic/claude-opus-5": ["openai-codex/gpt-5.6-sol"],
+    "openai-codex/gpt-5.6-sol": ["anthropic/claude-opus-5"],
+  });
+  const { run, confirmationPrompts } = harness(
+    ["Delete route", "anthropic/claude-opus-5"],
+    models,
+    [true],
+  );
+
+  await run();
+
+  assert.deepEqual(routes(), {
+    "openai-codex/gpt-5.6-sol": ["anthropic/claude-opus-5"],
+  });
+  assert.deepEqual(confirmationPrompts, ["Delete route: Delete 'anthropic/claude-opus-5'?"]);
+});
+
+test("cancelling route deletion leaves configuration unchanged", async () => {
+  setRoutes({ "anthropic/claude-opus-5": ["openai-codex/gpt-5.6-sol"] });
+  const before = readFileSync(join(agentDir, "ha.json"), "utf8");
+  const { run } = harness(["Delete route", "anthropic/claude-opus-5"], models, [false]);
+
+  await run();
+
+  assert.equal(readFileSync(join(agentDir, "ha.json"), "utf8"), before);
+});
+
+test("cancelling edit leaves configuration unchanged", async () => {
+  setRoutes({ "anthropic/claude-opus-5": ["openai-codex/gpt-5.6-sol"] });
+  const before = readFileSync(join(agentDir, "ha.json"), "utf8");
+  const { run } = harness(["Edit route", "anthropic/claude-opus-5", undefined]);
+
+  await run();
+
+  assert.equal(readFileSync(join(agentDir, "ha.json"), "utf8"), before);
+});
+
+test("cancelling the route action leaves configuration unchanged", async () => {
+  setRoutes({ "anthropic/claude-opus-5": ["openai-codex/gpt-5.6-sol"] });
+  const before = readFileSync(join(agentDir, "ha.json"), "utf8");
+  const { run } = harness([undefined]);
+
+  await run();
+
+  assert.equal(readFileSync(join(agentDir, "ha.json"), "utf8"), before);
+});
+
 test("a single logged-in model cannot form a route", async () => {
+  setRoutes({});
   const before = readFileSync(join(agentDir, "ha.json"), "utf8");
   const { run, prompts, notices } = harness(["anthropic/claude-opus-5"], [models[0]!]);
 
@@ -128,6 +208,7 @@ test("exclusions and extra entries apply to every view", () => {
 });
 
 test("cancelling the source picker writes nothing", async () => {
+  setRoutes({});
   const before = readFileSync(join(agentDir, "ha.json"), "utf8");
   const { run, notices } = harness([undefined]);
 
