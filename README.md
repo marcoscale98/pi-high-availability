@@ -19,9 +19,13 @@ pi install git:github.com/marcoscale98/pi-high-availability
 
 ## Configure routes
 
-Run `/ha-route` with no arguments and pick the models from the picker: first the source model, then
-one fallback at a time. Type to filter the list by substring. Once at least one fallback is picked,
-choose `✓ Save route` to stop.
+Esegui `/ha-route` senza argomenti e scegli i modelli dal picker: prima il modello sorgente, poi
+un fallback alla volta. Digita per filtrare la lista per sottostringa. Dopo aver scelto almeno un
+fallback, scegli `✓ Save route` per terminare.
+
+Quando esistono già delle route, il primo picker permette di crearne una nuova, modificare una route
+esistente oppure eliminarla. La modifica richiede di scegliere nuovamente l’intera catena ordinata;
+l’eliminazione richiede una conferma esplicita.
 
 The picker starts on the session model scope (`enabledModels` / `--models`, the same set as
 `/scoped-models`) and switches to every model of a logged-in provider with `tab`. The filter text is
@@ -51,12 +55,13 @@ Shows the configured routes and provider cooldowns.
 
 ### `/ha-route [<source> <fallback> ...]`
 
-Creates or replaces the ordered fallback list for a model. Without arguments, it opens a filterable
-picker over your scoped models, with `tab` to switch to all logged-in models.
+Crea o sostituisce la lista ordinata dei fallback di un modello. Senza argomenti apre un picker
+filtrabile sui modelli configurati per la sessione, con `tab` per passare a tutti i modelli dei
+provider autenticati. Se esistono route, consente anche di modificarle o eliminarle.
 
 ### `/ha-route-delete <source>`
 
-Deletes a route.
+Elimina una route dopo conferma.
 
 ## Configuration
 
