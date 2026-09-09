@@ -75,6 +75,11 @@ function routeHint(ctx?: ExtensionContext): string {
 }
 
 const SAVE_CHOICE = "✓ Save route";
+const CREATE_CHOICE = "Create route";
+const EDIT_CHOICE = "Edit route";
+const DELETE_CHOICE = "Delete route";
+
+type PickedRoute = string[] | { deleteSource: string };
 
 /**
  * Show the filterable model picker. The TUI component is imported inside the factory so this
@@ -98,15 +103,33 @@ export function pickerViews(ctx: ExtensionContext, exclude: string[] = [], extra
   return views.map((view) => ({ ...view, options: [...extra, ...view.options] }));
 }
 
-/** Interactive `/ha-route`: pick the source model, then one or more fallbacks in order. */
-async function pickRoute(ctx: ExtensionContext): Promise<string[] | undefined> {
+/** Interactive `/ha-route`: create, edit, or delete a route, then pick fallbacks in order. */
+async function pickRoute(ctx: ExtensionContext, routes: Record<string, string[]>): Promise<PickedRoute | undefined> {
+  const existing = Object.keys(routes).sort();
+  let source: string | undefined;
+
+  if (existing.length > 0) {
+    const action = await pickModel(ctx, "HA: route action", [{
+      label: "actions",
+      options: [CREATE_CHOICE, EDIT_CHOICE, DELETE_CHOICE],
+    }]);
+    if (!action) return undefined;
+    if (action === DELETE_CHOICE) {
+      const deleteSource = await pickModel(ctx, "HA: route to delete", [{ label: "existing routes", options: existing }]);
+      return deleteSource ? { deleteSource } : undefined;
+    }
+    if (action === EDIT_CHOICE) {
+      source = await pickModel(ctx, "HA: route to edit", [{ label: "existing routes", options: existing }]);
+      if (!source) return undefined;
+    }
+  }
+
   const loggedIn = listRouteCandidates(ctx.modelRegistry.getAvailable());
-  if (loggedIn.length < 2) {
+  if (!source && loggedIn.length < 2) {
     ctx.ui.notify(routeHint(ctx), "warning");
     return undefined;
   }
-
-  const source = await pickModel(ctx, "HA: model to fail over from", pickerViews(ctx));
+  source ??= await pickModel(ctx, "HA: model to fail over from", pickerViews(ctx));
   if (!source) return undefined;
 
   const targets: string[] = [];
@@ -174,8 +197,18 @@ export default function extension(pi: ExtensionAPI): void {
     description: "Set fallbacks for a model",
     handler: async (args, ctx) => {
       const words = args.trim().split(/\s+/).filter(Boolean);
-      const picked = words.length === 0 ? await pickRoute(ctx) : words;
+      let loaded = words.length === 0 ? loadConfig() : null;
+      const picked = words.length === 0 ? await pickRoute(ctx, loaded?.routes ?? {}) : words;
       if (!picked) return;
+
+      if (!Array.isArray(picked)) {
+        if (!loaded?.routes[picked.deleteSource]) return;
+        if (!await ctx.ui.confirm("Delete route", `Delete '${picked.deleteSource}'?`)) return;
+        delete loaded.routes[picked.deleteSource];
+        saveConfig(loaded);
+        ctx.ui.notify(`[HA] Route '${picked.deleteSource}' deleted.`, "info");
+        return;
+      }
 
       const [source, ...targets] = picked;
       if (!source || targets.length === 0) {
@@ -183,7 +216,7 @@ export default function extension(pi: ExtensionAPI): void {
         return;
       }
 
-      const loaded = loadConfig() ?? { routes: {}, defaultCooldownMs: 3_600_000 };
+      loaded ??= loadConfig() ?? { routes: {}, defaultCooldownMs: 3_600_000 };
       for (const id of [source, ...targets]) {
         if (!resolveModelId(id, ctx.modelRegistry)) {
           ctx.ui.notify(`[HA] Model '${id}' not found. Copy its exact ID from /model.`, "warning");

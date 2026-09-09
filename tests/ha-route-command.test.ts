@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -15,7 +15,13 @@ const models = [
   { provider: "openai-codex", id: "gpt-5.6-terra" },
 ];
 
-function harness(choices: (string | undefined)[], available = models) {
+function harness(
+  choices: (string | undefined)[],
+  available = models,
+  initialRoutes: Record<string, string[]> = {},
+  confirmation = true,
+) {
+  writeFileSync(join(agentDir, "ha.json"), JSON.stringify({ routes: initialRoutes }));
   const scopedModels: { model: (typeof models)[number] }[] = [];
   const handlers = new Map<string, (args: string, ctx: unknown) => Promise<void>>();
   const pi = {
@@ -29,6 +35,7 @@ function harness(choices: (string | undefined)[], available = models) {
 
   const prompts: string[] = [];
   const notices: string[] = [];
+  const confirmations: string[] = [];
   const ctx = {
     scopedModels,
     modelRegistry: {
@@ -42,12 +49,16 @@ function harness(choices: (string | undefined)[], available = models) {
         prompts.push("picker");
         return choices.shift();
       },
+      async confirm(title: string, message: string) {
+        confirmations.push(`${title}: ${message}`);
+        return confirmation;
+      },
       notify(message: string) {
         notices.push(message);
       },
     },
   };
-  return { run: () => handlers.get("ha-route")!("", ctx), prompts, notices };
+  return { run: () => handlers.get("ha-route")!("", ctx), prompts, notices, confirmations };
 }
 
 const routes = () => JSON.parse(readFileSync(join(agentDir, "ha.json"), "utf8")).routes;
@@ -80,9 +91,86 @@ test("save choice ends the chain early", async () => {
   assert.deepEqual(routes()["openai-codex/gpt-5.6-sol"], ["anthropic/claude-opus-5"]);
 });
 
+test("existing routes can be edited interactively", async () => {
+  const source = "anthropic/claude-opus-5";
+  const oldFallback = "openai-codex/gpt-5.6-sol";
+  const newFallback = "openai-codex/gpt-5.6-terra";
+  const { run, prompts } = harness(
+    ["Edit route", source, newFallback, "✓ Save route"],
+    models,
+    { [source]: [oldFallback] },
+  );
+
+  await run();
+
+  assert.deepEqual(routes()[source], [newFallback]);
+  assert.equal(routes()["Edit route"], undefined);
+  assert.equal(prompts.length, 4);
+});
+
+test("an existing route can branch into interactive creation", async () => {
+  const existingSource = "anthropic/claude-opus-5";
+  const newSource = "openai-codex/gpt-5.6-sol";
+  const fallback = "openai-codex/gpt-5.6-terra";
+  const { run } = harness(
+    ["Create route", newSource, fallback, "✓ Save route"],
+    models,
+    { [existingSource]: [fallback] },
+  );
+
+  await run();
+
+  assert.deepEqual(routes()[newSource], [fallback]);
+  assert.deepEqual(routes()[existingSource], [fallback]);
+});
+
+test("existing routes can be deleted after confirmation", async () => {
+  const source = "anthropic/claude-opus-5";
+  const { run, prompts, notices, confirmations } = harness(
+    ["Delete route", source],
+    models,
+    { [source]: ["openai-codex/gpt-5.6-sol"] },
+  );
+
+  await run();
+
+  assert.equal(routes()[source], undefined);
+  assert.equal(prompts.length, 2);
+  assert.deepEqual(confirmations, [`Delete route: Delete '${source}'?`]);
+  assert.deepEqual(notices, [`[HA] Route '${source}' deleted.`]);
+});
+
+test("cancelling interactive deletion leaves the route unchanged", async () => {
+  const source = "anthropic/claude-opus-5";
+  const fallback = "openai-codex/gpt-5.6-sol";
+  const { run, notices } = harness(
+    ["Delete route", source],
+    models,
+    { [source]: [fallback] },
+    false,
+  );
+
+  await run();
+
+  assert.deepEqual(routes()[source], [fallback]);
+  assert.deepEqual(notices, []);
+});
+
+test("cancelling the interactive action picker leaves routes unchanged", async () => {
+  const source = "anthropic/claude-opus-5";
+  const fallback = "openai-codex/gpt-5.6-sol";
+  const { run, prompts, notices } = harness([undefined], models, { [source]: [fallback] });
+
+  await run();
+
+  assert.deepEqual(routes()[source], [fallback]);
+  assert.equal(prompts.length, 1);
+  assert.deepEqual(notices, []);
+});
+
 test("a single logged-in model cannot form a route", async () => {
-  const before = readFileSync(join(agentDir, "ha.json"), "utf8");
   const { run, prompts, notices } = harness(["anthropic/claude-opus-5"], [models[0]!]);
+  const before = readFileSync(join(agentDir, "ha.json"), "utf8");
 
   await run();
 
