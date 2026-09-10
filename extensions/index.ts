@@ -184,7 +184,7 @@ export default function extension(pi: ExtensionAPI): void {
   });
 
   pi.registerCommand("ha-route", {
-    description: "Set fallbacks for a model",
+    description: "Create, edit, or delete model failover routes",
     handler: async (args, ctx) => {
       const words = args.trim().split(/\s+/).filter(Boolean);
       let picked: string[] | undefined;
