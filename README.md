@@ -4,7 +4,7 @@ A small [Pi](https://github.com/earendil-works/pi) extension that retries a fail
 
 ## What it does
 
-- Detects quota, capacity, and authentication errors.
+- Detects quota, capacity, authentication, and provider policy refusal errors.
 - Looks up the route for the failed model.
 - Switches to the first available fallback.
 - Sends `continue` to the fallback model.

@@ -54,6 +54,24 @@ test("Anthropic extra-usage exhaustion is classified as quota", () => {
   );
 });
 
+test("provider policy refusal is classified as quota", () => {
+  assert.equal(
+    classifyError("Invalid prompt: your prompt was flagged as potentially violating our usage policy. Please try again with a different prompt: https://platform.openai.com/docs/guides/reasoning#advice-on-prompting"),
+    "quota",
+  );
+});
+
+test("policy refusal phrases are case-insensitive and independently recognised", () => {
+  assert.equal(classifyError("FLAGGED AS POTENTIALLY VIOLATING"), "quota");
+  assert.equal(classifyError("INVALID PROMPT: see our USAGE POLICY"), "quota");
+});
+
+test("unrelated prompt and request errors remain unclassified", () => {
+  for (const message of ["prompt is too long", "invalid prompt", "400 bad request"]) {
+    assert.equal(classifyError(message), null);
+  }
+});
+
 test("route candidates are sorted, unique, and exclude already-picked models", () => {
   const models = [
     { provider: "openai-codex", id: "gpt-5.6-sol" },

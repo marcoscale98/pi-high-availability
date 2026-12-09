@@ -60,6 +60,56 @@ test("legacy credentials are removed and quota failure follows the model route w
   assert.deepEqual(retried, ["continue"]);
 });
 
+test("policy refusal follows the route and respects the per-turn retry limit", async () => {
+  const agentDir = mkdtempSync(join(tmpdir(), "pi-ha-agent-"));
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  writeFileSync(join(agentDir, "ha.json"), JSON.stringify({
+    routes: { "openai/gpt-6.2-sol": ["anthropic/claude-opus-5-5"] },
+    errorHandling: { quotaErrorAction: "next_provider", capacityErrorAction: "stop", maxRetriesPerTurn: 1 },
+  }));
+
+  const events = new Map<string, Function>();
+  const selected: unknown[] = [];
+  const retried: unknown[] = [];
+  const notifications: string[] = [];
+  const models = [
+    { provider: "openai", id: "gpt-6.2-sol" },
+    { provider: "anthropic", id: "claude-opus-5-5" },
+  ];
+  const pi = {
+    on(name: string, handler: Function) { events.set(name, handler); },
+    registerCommand() {},
+    appendEntry() {},
+    async setModel(model: unknown) { selected.push(model); return true; },
+    sendUserMessage(content: unknown) { retried.push(content); },
+  };
+  const { default: extension } = await import(`../extensions/index.ts?policy=${Date.now()}`);
+  extension(pi as never);
+
+  const ctx = {
+    model: models[0],
+    modelRegistry: {
+      find: (provider: string, id: string) => models.find((model) => model.provider === provider && model.id === id),
+      getAll: () => models,
+    },
+    sessionManager: { getEntries: () => [], getBranch: () => [] },
+    ui: { notify(message: string) { notifications.push(message); } },
+  };
+  const refusal = { message: { role: "assistant", errorMessage: "Invalid prompt: your prompt was flagged as potentially violating our usage policy. Please try again with a different prompt: https://platform.openai.com/docs/guides/reasoning#advice-on-prompting" } };
+
+  await events.get("session_start")?.({}, ctx);
+  await events.get("turn_start")?.({}, ctx);
+  await events.get("turn_end")?.(refusal, ctx);
+  assert.deepEqual(selected, [models[1]]);
+  assert.deepEqual(retried, ["continue"]);
+
+  await events.get("turn_start")?.({}, ctx);
+  await events.get("turn_end")?.(refusal, ctx);
+  assert.deepEqual(selected, [models[1]]);
+  assert.deepEqual(retried, ["continue"]);
+  assert.ok(notifications.some((message) => message.includes("1 retries reached")));
+});
+
 test("a retry-after response controls the provider cooldown", async () => {
   const agentDir = mkdtempSync(join(tmpdir(), "pi-ha-agent-"));
   process.env.PI_CODING_AGENT_DIR = agentDir;

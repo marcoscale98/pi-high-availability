@@ -70,7 +70,10 @@ export function classifyError(errorMessage: string): "capacity" | "quota" | "aut
     message.includes("service temporarily unavailable")
   ) return "capacity";
 
+  // Policy refusals use the quota action to follow the existing provider failover.
   if (
+    message.includes("flagged as potentially violating") ||
+    (message.includes("invalid prompt") && message.includes("usage policy")) ||
     /\b429\b/.test(message) ||
     message.includes("quota") ||
     message.includes("rate limit") ||
