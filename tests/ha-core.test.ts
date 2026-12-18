@@ -67,3 +67,11 @@ test("route candidates are sorted, unique, and exclude already-picked models", (
     "openai-codex/gpt-5.6-sol",
   ]);
 });
+
+test("OpenAI usage-policy refusal is classified as policy", () => {
+  assert.equal(
+    classifyError("Invalid prompt: your prompt was flagged as potentially violating our usage policy. Please try again with a different prompt: https://platform.openai.com/docs/guides/reasoning#advice-on-prompting"),
+    "policy",
+  );
+  assert.equal(classifyError("Your Prompt Was FLAGGED as potentially violating our USAGE POLICY"), "policy");
+});

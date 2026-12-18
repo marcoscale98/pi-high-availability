@@ -6,6 +6,7 @@ export interface HaConfig {
   errorHandling?: {
     capacityErrorAction?: ErrorAction;
     quotaErrorAction?: ErrorAction;
+    policyErrorAction?: ErrorAction;
     retryTimeoutMs?: number;
     maxRetriesPerTurn?: number;
   };
@@ -60,7 +61,7 @@ export function migrateConfig(value: unknown): { config: HaConfig; changed: bool
   };
 }
 
-export function classifyError(errorMessage: string): "capacity" | "quota" | "auth" | null {
+export function classifyError(errorMessage: string): "capacity" | "quota" | "policy" | "auth" | null {
   const message = errorMessage.toLowerCase();
   if (
     message.includes("no capacity") ||
@@ -69,6 +70,8 @@ export function classifyError(errorMessage: string): "capacity" | "quota" | "aut
     /\b503\b/.test(message) ||
     message.includes("service temporarily unavailable")
   ) return "capacity";
+
+  if (message.includes("flagged as potentially violating our usage policy")) return "policy";
 
   if (
     /\b429\b/.test(message) ||

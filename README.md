@@ -4,7 +4,7 @@ A small [Pi](https://github.com/earendil-works/pi) extension that retries a fail
 
 ## What it does
 
-- Detects quota, capacity, and authentication errors.
+- Detects quota, capacity, authentication, and OpenAI usage-policy refusal errors.
 - Looks up the route for the failed model.
 - Switches to the first available fallback.
 - Sends `continue` to the fallback model.
@@ -78,13 +78,14 @@ Configuration lives at `~/.pi/agent/ha.json` and can also be edited directly:
   "errorHandling": {
     "capacityErrorAction": "next_provider",
     "quotaErrorAction": "next_provider",
+    "policyErrorAction": "next_provider",
     "retryTimeoutMs": 300000,
     "maxRetriesPerTurn": 3
   }
 }
 ```
 
-Actions can be `next_provider`, `retry`, or `stop`.
+Actions can be `next_provider`, `retry`, or `stop`. `policyErrorAction` applies to OpenAI usage-policy refusals (`invalid_prompt`, "flagged as potentially violating our usage policy"), which are often false positives that another model accepts. It defaults to `next_provider` and uses the same provider cooldown as quota and capacity errors.
 
 ## Migrating from older versions
 

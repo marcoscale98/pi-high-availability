@@ -202,3 +202,78 @@ test("a retry-after response controls a capacity failover cooldown", async () =>
     120_000,
   );
 });
+
+const POLICY_REFUSAL = "Invalid prompt: your prompt was flagged as potentially violating our usage policy.";
+
+async function runPolicyRefusal(errorHandling: Record<string, string | number>, tag: string) {
+  const agentDir = mkdtempSync(join(tmpdir(), "pi-ha-agent-"));
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  writeFileSync(join(agentDir, "ha.json"), JSON.stringify({
+    defaultCooldownMs: 900_000,
+    errorHandling,
+    routes: { "openai-codex/gpt-5.6-terra": ["anthropic/claude-sonnet-5"] },
+  }));
+
+  const events = new Map<string, Function>();
+  const selected: unknown[] = [];
+  const retried: unknown[] = [];
+  const notices: string[] = [];
+  const entries: unknown[] = [];
+  const models = [
+    { provider: "openai-codex", id: "gpt-5.6-terra" },
+    { provider: "anthropic", id: "claude-sonnet-5" },
+  ];
+  const pi = {
+    on(name: string, handler: Function) { events.set(name, handler); },
+    registerCommand() {},
+    appendEntry(_type: string, data: unknown) { entries.push(data); },
+    async setModel(model: unknown) { selected.push(model); return true; },
+    sendUserMessage(content: unknown) { retried.push(content); },
+  };
+  const { default: extension } = await import(`../extensions/index.ts?${tag}=${Date.now()}`);
+  extension(pi as never);
+
+  const ctx = {
+    model: models[0],
+    modelRegistry: {
+      find: (provider: string, id: string) => models.find((model) => model.provider === provider && model.id === id),
+      getAll: () => models,
+    },
+    sessionManager: {
+      getEntries: () => [],
+      getBranch: () => [{ type: "message", message: { role: "user", content: "try again" } }],
+    },
+    ui: { notify(message: string) { notices.push(message); } },
+  };
+
+  await events.get("session_start")?.({}, ctx);
+  await events.get("after_provider_response")?.({ status: 400, headers: { "retry-after": "120" } }, ctx);
+  await events.get("turn_end")?.({ message: { role: "assistant", errorMessage: POLICY_REFUSAL } }, ctx);
+  return { models, selected, retried, notices, entries };
+}
+
+test("a usage-policy refusal switches to the next route model with its own notice and the provider cooldown", async () => {
+  const { models, selected, retried, notices, entries } = await runPolicyRefusal({}, "policy-default");
+
+  assert.deepEqual(selected, [models[1]]);
+  assert.deepEqual(retried, ["continue"]);
+  assert.ok(notices.some((notice) => /usage-policy refusal/i.test(notice)));
+  assert.equal(
+    (entries.at(-1) as { exhausted: Record<string, { cooldownMs: number }> }).exhausted["provider:openai-codex"].cooldownMs,
+    120_000,
+  );
+});
+
+test("policyErrorAction stop leaves a usage-policy refusal alone", async () => {
+  const { selected, retried } = await runPolicyRefusal({ policyErrorAction: "stop" }, "policy-stop");
+
+  assert.deepEqual(selected, []);
+  assert.deepEqual(retried, []);
+});
+
+test("policyErrorAction retry retries the same model after the timeout and does not fail over", async () => {
+  const { selected, notices } = await runPolicyRefusal({ policyErrorAction: "retry", retryTimeoutMs: 1 }, "policy-retry");
+
+  assert.deepEqual(selected, []);
+  assert.ok(notices.some((notice) => /usage-policy refusal.*retrying/i.test(notice)));
+});

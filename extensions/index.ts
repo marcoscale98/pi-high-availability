@@ -288,7 +288,10 @@ export default function extension(pi: ExtensionAPI): void {
     const handling = loaded.errorHandling ?? {};
     const action: ErrorAction = errorType === "capacity"
       ? handling.capacityErrorAction ?? "next_provider"
-      : handling.quotaErrorAction ?? "next_provider";
+      : errorType === "policy"
+        ? handling.policyErrorAction ?? "next_provider"
+        : handling.quotaErrorAction ?? "next_provider";
+    const label = errorType === "policy" ? "usage-policy refusal" : `${errorType} error`;
     if (action === "stop") return;
 
     const maxRetries = handling.maxRetriesPerTurn ?? 3;
@@ -315,7 +318,7 @@ export default function extension(pi: ExtensionAPI): void {
 
     if (action === "retry") {
       const delay = handling.retryTimeoutMs ?? 300_000;
-      ctx.ui.notify(`[HA] ${errorType} error; retrying in ${Math.round(delay / 1000)}s.`, "warning");
+      ctx.ui.notify(`[HA] ${label}; retrying in ${Math.round(delay / 1000)}s.`, "warning");
       setTimeout(retry, delay);
       return;
     }
@@ -331,7 +334,7 @@ export default function extension(pi: ExtensionAPI): void {
       );
       if (!next) break;
       if (await pi.setModel(next)) {
-        ctx.ui.notify(`[HA] Failover: ${failedProvider} → ${next.provider}/${next.id}`, "warning");
+        ctx.ui.notify(`[HA] ${errorType === "policy" ? "Usage-policy refusal failover" : "Failover"}: ${failedProvider} → ${next.provider}/${next.id}`, "warning");
         persistState();
         continueAfterFailover();
         return;
