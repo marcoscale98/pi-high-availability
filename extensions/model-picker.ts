@@ -7,6 +7,7 @@ import {
   Text,
   type KeybindingsManager,
   type TUI,
+  truncateToWidth,
 } from "@earendil-works/pi-tui";
 
 const MAX_VISIBLE = 12;
@@ -14,10 +15,16 @@ const MAX_VISIBLE = 12;
 /** One switchable list of model IDs, e.g. the model scope or every logged-in model. */
 export interface PickerView {
   label: string;
-  options: string[];
+  /** A plain option is both the returned value and the text shown and filtered. */
+  options: (string | { value: string; label: string })[];
+  /** What esc does, when it is not going back one screen. */
+  escLabel?: string;
 }
 
-/** Single-choice picker over model IDs, filtered by substring, with tab switching views. */
+/**
+ * Single-choice picker over model IDs or routes, filtered by substring, with tab switching views.
+ * Title lines after the first are shown as plain details.
+ */
 export class ModelPickerComponent extends Container {
   private readonly input = new Input();
   private readonly hint = new Text("", 1, 0);
@@ -36,7 +43,9 @@ export class ModelPickerComponent extends Container {
     private readonly done: (choice: string | undefined) => void,
   ) {
     super();
-    this.addChild(new Text(theme.fg("accent", theme.bold(title)), 1, 0));
+    const [heading, ...details] = title.split("\n");
+    this.addChild(new Text(theme.fg("accent", theme.bold(heading!)), 1, 0));
+    if (details.length > 0) this.addChild(new Text(details.join("\n"), 1, 0));
     this.addChild(this.hint);
     this.addChild(this.input);
     this.addChild(new Spacer(1));
@@ -57,23 +66,26 @@ export class ModelPickerComponent extends Container {
     const view = this.views[this.viewIndex]!;
     const keys = ["type to filter", "↑↓ move", "enter select"];
     if (this.views.length > 1) keys.push(`tab ${this.views[(this.viewIndex + 1) % this.views.length]!.label}`);
-    keys.push("esc cancel");
+    keys.push(`esc ${view.escLabel ?? "back"}`);
     this.hint.setText(this.theme.fg("dim", `${view.label} · ${keys.join(" · ")}`));
 
     const needle = this.query.toLowerCase();
-    const matches = view.options.filter((option) => option.toLowerCase().includes(needle));
+    const matches = view.options
+      .map((option) => (typeof option === "string" ? { value: option, label: option } : option))
+      .filter((option) => option.label.toLowerCase().includes(needle));
     this.listContainer.clear();
 
     if (matches.length === 0) {
       this.list = undefined;
-      this.listContainer.addChild(new Text(this.theme.fg("warning", `  No model matches '${this.query}'`), 1, 0));
+      this.listContainer.addChild(new Text(this.theme.fg("warning", `  Nothing matches '${this.query}'`), 1, 0));
       return;
     }
 
     const list = new SelectList(
-      matches.map((option) => ({ value: option, label: option })),
+      matches,
       Math.min(matches.length, MAX_VISIBLE),
       getSelectListTheme(),
+      { truncatePrimary: ({ text, maxWidth }) => truncateToWidth(text, maxWidth, "…") },
     );
     list.onSelect = (item) => this.done(item.value);
     list.onCancel = () => this.done(undefined);

@@ -24,8 +24,15 @@ un fallback alla volta. Digita per filtrare la lista per sottostringa. Dopo aver
 fallback, scegli `✓ Save route` per terminare.
 
 Quando esistono già delle route, il primo picker permette di crearne una nuova, modificare una route
-esistente oppure eliminarla. La modifica richiede di scegliere nuovamente l’intera catena ordinata;
-l’eliminazione richiede una conferma esplicita.
+esistente oppure eliminarla. Le route sono elencate con la catena completa e l’eliminazione richiede
+una conferma esplicita.
+
+La modifica parte dalla catena attuale: scegli un fallback per sostituirlo, spostarlo o rimuoverlo,
+oppure `+ Add fallback` per aggiungerne uno. Dopo una modifica vedi la catena attuale e quella nuova;
+nulla viene salvato finché non scegli `✓ Save route`. Se crei una route per un modello che ne ha già
+una, si apre la modifica di quella esistente.
+
+`Esc` torna indietro di una schermata; dal menu principale chiude il comando.
 
 ### Sostituire un modello in tutte le route
 

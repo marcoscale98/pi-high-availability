@@ -1,11 +1,23 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
+// The TUI packages are not installed here: a stub stands in for the picker and exposes what it was given.
+const pickerStub = `data:text/javascript,export class ModelPickerComponent {
+  constructor(tui, theme, keybindings, views, title) { Object.assign(this, { views, title }); }
+}`;
+registerHooks({
+  resolve: (specifier, context, next) =>
+    specifier === "./model-picker.ts" ? { url: pickerStub, shortCircuit: true } : next(specifier, context),
+});
+
 const agentDir = mkdtempSync(join(tmpdir(), "ha-route-"));
 process.env.PI_CODING_AGENT_DIR = agentDir;
+
+import type { PickerView } from "../extensions/model-picker.ts";
 
 const { default: extension, pickerViews } = await import("../extensions/index.ts");
 
@@ -38,9 +50,10 @@ function harness(choices: (string | undefined)[], available = models, confirmati
         models.find((model) => model.provider === provider && model.id === id),
     },
     ui: {
-      // The real picker renders a TUI component; the handler only needs its resolved choice.
-      async custom() {
-        prompts.push("picker");
+      async custom(factory: () => Promise<{ title: string; views: PickerView[] }>) {
+        const { title, views } = await factory();
+        const options = views[0]!.options.map((option) => (typeof option === "string" ? option : option.label));
+        prompts.push([title, ...options].join("\n"));
         return choices.shift();
       },
       async confirm(title: string, message: string) {
@@ -97,7 +110,9 @@ test("an existing route can be selected and edited", async () => {
   const { run } = harness([
     "Edit route",
     "anthropic/claude-opus-5",
+    "openai-codex/gpt-5.6-sol",
     "openai-codex/gpt-5.6-terra",
+    "+ Add fallback",
     "openai-codex/gpt-5.6-sol",
     "✓ Save route",
   ]);
@@ -126,7 +141,7 @@ test("an existing route can be deleted after confirmation", async () => {
   assert.deepEqual(routes(), {
     "openai-codex/gpt-5.6-sol": ["anthropic/claude-opus-5"],
   });
-  assert.deepEqual(confirmationPrompts, ["Delete route: Delete 'anthropic/claude-opus-5'?"]);
+  assert.deepEqual(confirmationPrompts, ["Delete route: Delete 'anthropic/claude-opus-5 → openai-codex/gpt-5.6-sol'?"]);
 });
 
 test("cancelling route deletion leaves configuration unchanged", async () => {
@@ -350,3 +365,142 @@ for (const [step, choices] of [
     assert.deepEqual(notices, []);
   });
 }
+
+for (const action of ["Edit route", "Delete route"]) {
+  test(`${action} lists each route with its whole chain`, async () => {
+    setRoutes({
+      "openai-codex/gpt-5.6-sol": ["anthropic/claude-opus-5"],
+      "anthropic/claude-opus-5": ["openai-codex/gpt-5.6-sol", "openai-codex/gpt-5.6-terra"],
+    });
+    const { run, prompts } = harness([action, undefined]);
+
+    await run();
+
+    assert.deepEqual(prompts[1]!.split("\n").slice(1), [
+      "anthropic/claude-opus-5  → openai-codex/gpt-5.6-sol → openai-codex/gpt-5.6-terra",
+      "openai-codex/gpt-5.6-sol → anthropic/claude-opus-5",
+    ]);
+  });
+}
+
+/** Run "Edit route" on the opus route with the given edit choices. */
+async function editOpusRoute(targets: string[], choices: (string | undefined)[]) {
+  setRoutes({ "anthropic/claude-opus-5": targets });
+  const { run, prompts } = harness(["Edit route", "anthropic/claude-opus-5", ...choices]);
+  await run();
+  return { saved: routes()["anthropic/claude-opus-5"], screens: prompts.slice(2) };
+}
+
+test("editing shows the current chain, the model being replaced, and the result before saving", async () => {
+  const { saved, screens } = await editOpusRoute(["openai-codex/gpt-5.6-sol", "b/x"], [
+    "openai-codex/gpt-5.6-sol",
+    "openai-codex/gpt-5.6-terra",
+    "✓ Save route",
+  ]);
+
+  assert.deepEqual(saved, ["openai-codex/gpt-5.6-terra", "b/x"]);
+  assert.equal(screens.length, 3);
+  assert.match(screens[0]!, /Current: anthropic\/claude-opus-5 → openai-codex\/gpt-5\.6-sol → b\/x/);
+  assert.match(screens[0]!, /1\. openai-codex\/gpt-5\.6-sol\n2\. b\/x/);
+  assert.doesNotMatch(screens[0]!, /Save route/);
+  assert.match(screens[1]!, /Current: openai-codex\/gpt-5\.6-sol/);
+  assert.match(screens[2]!, /Current: anthropic\/claude-opus-5 → openai-codex\/gpt-5\.6-sol → b\/x/);
+  assert.match(screens[2]!, /New: +anthropic\/claude-opus-5 → openai-codex\/gpt-5\.6-terra → b\/x/);
+});
+
+test("a fallback can be removed only while others remain", async () => {
+  const { saved, screens } = await editOpusRoute(["openai-codex/gpt-5.6-sol", "b/x"], [
+    "openai-codex/gpt-5.6-sol",
+    "✕ Remove fallback",
+    "b/x",
+    undefined,
+    "✓ Save route",
+  ]);
+
+  assert.deepEqual(saved, ["b/x"]);
+  assert.match(screens[1]!, /✕ Remove fallback/);
+  assert.doesNotMatch(screens[3]!, /✕ Remove fallback/);
+});
+
+test("fallbacks can be reordered", async () => {
+  const { saved, screens } = await editOpusRoute(["b/x", "b/y", "b/z"], [
+    "b/z",
+    "↑ Move up",
+    "b/x",
+    "↓ Move down",
+    "✓ Save route",
+  ]);
+
+  assert.deepEqual(saved, ["b/z", "b/x", "b/y"]);
+  assert.doesNotMatch(screens[1]!, /↓ Move down/);
+  assert.doesNotMatch(screens[3]!, /↑ Move up/);
+});
+
+test("leaving the editor discards the changes", async () => {
+  const { saved } = await editOpusRoute(["b/x"], ["b/x", "openai-codex/gpt-5.6-terra", undefined]);
+
+  assert.deepEqual(saved, ["b/x"]);
+});
+
+const OPUS = "anthropic/claude-opus-5";
+const SOL = "openai-codex/gpt-5.6-sol";
+const TERRA = "openai-codex/gpt-5.6-terra";
+const MENU = "HA: route action";
+
+// Each list of choices ends with esc on every remaining screen, down to the menu, which closes.
+for (const [name, choices, screens] of [
+  ["the menu", [], [MENU]],
+  ["create", ["Create route", TERRA, SOL], [
+    MENU,
+    "HA: model to fail over from",
+    `HA: fallback 1 for ${TERRA}`,
+    `HA: fallback 2 for ${TERRA}`,
+    `HA: fallback 1 for ${TERRA}`,
+    "HA: model to fail over from",
+    MENU,
+  ]],
+  ["edit", ["Edit route", OPUS, SOL], [
+    MENU,
+    "HA: route to edit",
+    "HA: edit route",
+    `HA: replace fallback 1 of ${OPUS}`,
+    "HA: edit route",
+    "HA: route to edit",
+    MENU,
+  ]],
+  ["replace model, after declining", ["Replace model", SOL, TERRA], [
+    MENU,
+    "HA: model to replace",
+    `HA: replacement for ${SOL}`,
+    `HA: replacement for ${SOL}`,
+    "HA: model to replace",
+    MENU,
+  ]],
+  ["delete route, after declining", ["Delete route", OPUS], [MENU, "HA: route to delete", "HA: route to delete", MENU]],
+  ["delete model, after declining", ["Delete model", SOL], [
+    MENU,
+    "HA: model to delete from routes",
+    "HA: model to delete from routes",
+    MENU,
+  ]],
+] as [string, string[], string[]][]) {
+  test(`esc goes back one screen at a time from ${name}`, async () => {
+    setRoutes({ [OPUS]: [SOL] });
+    const { run, prompts } = harness(choices);
+
+    await run();
+
+    assert.deepEqual(prompts.map((prompt) => prompt.split("\n")[0]), screens);
+    assert.deepEqual(routes(), { [OPUS]: [SOL] });
+  });
+}
+
+test("creating a route for a model that already has one edits the existing route", async () => {
+  setRoutes({ [OPUS]: [SOL] });
+  const { run, prompts } = harness(["Create route", OPUS, "+ Add fallback", TERRA, "✓ Save route"]);
+
+  await run();
+
+  assert.match(prompts[2]!, /^HA: edit route\nThis model already has a route\.\nCurrent: anthropic\/claude-opus-5 → openai-codex\/gpt-5\.6-sol/);
+  assert.deepEqual(routes(), { [OPUS]: [SOL, TERRA] });
+});
