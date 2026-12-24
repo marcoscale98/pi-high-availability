@@ -53,7 +53,7 @@ test("legacy credentials are removed and quota failure follows the model route w
   await events.get("session_start")?.({}, ctx);
   await events.get("turn_end")?.({ message: { role: "assistant", errorMessage: "429 rate limit" } }, ctx);
 
-  assert.deepEqual(commands, ["ha", "ha-route", "ha-route-delete"]);
+  assert.deepEqual(commands, ["ha", "ha-route"]);
   assert.equal("credentials" in JSON.parse(readFileSync(configPath, "utf8")), false);
   assert.equal(readFileSync(authPath, "utf8"), '{"anthropic":{"type":"oauth","access":"keep-me"}}');
   assert.deepEqual(selected, [models[1]]);

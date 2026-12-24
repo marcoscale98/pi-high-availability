@@ -72,10 +72,6 @@ filtrabile sui modelli configurati per la sessione, con `tab` per passare a tutt
 provider autenticati. Se esistono route, consente anche di modificarle, eliminarle o
 sostituire un modello in tutte.
 
-### `/ha-route-delete <source>`
-
-Elimina una route dopo conferma.
-
 ## Configuration
 
 Configuration lives at `~/.pi/agent/ha.json` and can also be edited directly:
@@ -104,7 +100,7 @@ Actions can be `next_provider`, `retry`, or `stop`. `policyErrorAction` applies 
 
 On first load, the extension removes the legacy `credentials`, `groups`, and `defaultGroup` fields. Credentials remain untouched in Pi's `auth.json`; model routes must be configured once with `/ha-route`.
 
-The credential commands `/ha-rename`, `/ha-activate`, and `/ha-clear` no longer exist.
+The credential commands `/ha-rename`, `/ha-activate`, and `/ha-clear` no longer exist. `/ha-route-delete` was removed too: run `/ha-route` and choose `Delete route`.
 
 ## Multiple accounts for one provider
 

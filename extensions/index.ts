@@ -269,22 +269,6 @@ export default function extension(pi: ExtensionAPI): void {
     },
   });
 
-  pi.registerCommand("ha-route-delete", {
-    description: "Delete a model failover route",
-    handler: async (args, ctx) => {
-      const source = args.trim();
-      const loaded = loadConfig();
-      if (!source || !loaded?.routes[source]) {
-        ctx.ui.notify(source ? `[HA] Route '${source}' not found.` : "Usage: /ha-route-delete <source-provider/model-id>", "warning");
-        return;
-      }
-      if (!await ctx.ui.confirm("Delete route", `Delete '${source}'?`)) return;
-      delete loaded.routes[source];
-      saveConfig(loaded);
-      ctx.ui.notify(`[HA] Route '${source}' deleted.`, "info");
-    },
-  });
-
   pi.on("turn_start", () => {
     if (!state.retrying) state.retriesThisTurn = 0;
     state.retrying = false;

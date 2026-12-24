@@ -15,5 +15,5 @@ test("extension exposes provider failover commands only", () => {
 
   extension(pi as never);
 
-  assert.deepEqual(commands, ["ha", "ha-route", "ha-route-delete"]);
+  assert.deepEqual(commands, ["ha", "ha-route"]);
 });
