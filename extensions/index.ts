@@ -193,7 +193,7 @@ function pickRouteCell(
 ): Promise<RouteCell | undefined> {
   return ctx.ui.custom<RouteCell | undefined>(async (tui, theme, keybindings, done) => {
     const { RouteGridComponent } = await import("./route-grid.ts");
-    const options = { title: "HA: edit routes", note, rows: routeRows(routes), focus, show: modelFormatter(routes, true) };
+    const options = { title: "HA: routes", note, rows: routeRows(routes), focus, show: modelFormatter(routes, true) };
     return new RouteGridComponent(tui, theme, keybindings, options, done);
   });
 }
@@ -228,7 +228,7 @@ async function toggleMirror(
 async function changeFallback(
   ctx: ExtensionContext,
   routes: Record<string, string[]>,
-  cell: Exclude<RouteCell, { kind: "mirror" }>,
+  cell: Extract<RouteCell, { kind: "fallback" | "add" }>,
 ): Promise<Record<string, string[]> | undefined> {
   const { source } = cell;
   const targets = routes[source]!;
@@ -245,23 +245,64 @@ async function changeFallback(
   return next;
 }
 
-/** Edit routes in the grid until esc. Every change is saved as soon as it is made. */
-async function editRoutes(ctx: ExtensionContext, focusOn?: string): Promise<void> {
-  let focus: RouteCell | undefined = focusOn ? { kind: "fallback", source: focusOn, index: 0, column: 1 } : undefined;
-  let note = focusOn ? `${focusOn} already has a route.` : undefined;
+/** Delete a row of the grid: one route, or both when mirrored. Undefined when the user declines. */
+async function deleteRoute(
+  ctx: ExtensionContext,
+  routes: Record<string, string[]>,
+  source: string,
+): Promise<Record<string, string[]> | undefined> {
+  const deleted = isMirrored(routes, source) ? [source, routes[source]![0]!] : [source];
+  const lines = deleted.map((model) => `- ${formatRoute(model, routes[model]!)}`);
+  if (!await ctx.ui.confirm("Delete route", `This will be deleted:\n\n${lines.join("\n")}`)) return undefined;
+  return Object.fromEntries(Object.entries(routes).filter(([model]) => !deleted.includes(model)));
+}
+
+/** Where the grid should land after an action, and what to say about it. */
+interface GridUpdate {
+  focus?: RouteCell;
+  note: string;
+}
+
+/** Actions of the last grid row. Undefined when the user goes back. */
+const GENERAL_ACTIONS: Record<
+  Extract<RouteCell, { source: "" }>["kind"],
+  (ctx: ExtensionContext) => Promise<GridUpdate | undefined>
+> = {
+  "add-route": (ctx) => createRoute(ctx),
+  "replace-model": replaceModel,
+  "delete-model": deleteModel,
+};
+
+/** Manage routes in the grid until esc. Every change is saved as soon as it is made. */
+async function manageRoutes(ctx: ExtensionContext, initial?: GridUpdate): Promise<void> {
+  let focus = initial?.focus;
+  let note = initial?.note;
   for (;;) {
     const cell = await pickRouteCell(ctx, currentConfig().routes, focus, note);
     if (!cell) return;
     focus = cell;
     note = undefined;
 
+    if (cell.kind === "add-route" || cell.kind === "replace-model" || cell.kind === "delete-model") {
+      const update = await GENERAL_ACTIONS[cell.kind](ctx);
+      focus = update?.focus ?? focus;
+      note = update?.note;
+      continue;
+    }
+
     const loaded = currentConfig();
-    const next = cell.kind === "mirror"
-      ? await toggleMirror(ctx, loaded.routes, cell.source)
+    const next = cell.kind === "mirror" ? await toggleMirror(ctx, loaded.routes, cell.source)
+      : cell.kind === "delete" ? await deleteRoute(ctx, loaded.routes, cell.source)
       : await changeFallback(ctx, loaded.routes, cell);
     if (!next) continue;
     saveConfig({ ...loaded, routes: next });
     note = describeSavedChanges(loaded.routes, next);
+    if (cell.kind === "delete") {
+      // Move to the route that took the deleted one's place, or to the new last one.
+      const index = routeRows(loaded.routes).findIndex((row) => row.models[0] === cell.source);
+      const rows = routeRows(next);
+      focus = rows[Math.min(index, rows.length - 2)]?.cells[0];
+    }
   }
 }
 
@@ -293,56 +334,27 @@ function saveRoute(ctx: ExtensionContext, source: string, targets: string[]): vo
 }
 
 /**
- * A `/ha-route` menu action. Esc steps back one screen; the action resolves to false when that
- * leads back to the menu, and to true when it has finished and the command can close.
+ * Pick a source model and its fallbacks, then save the route. Returns where the grid should land:
+ * the new route, or the existing one when the source already has it. Undefined when the user goes back.
  */
-type RouteAction = (ctx: ExtensionContext) => Promise<boolean>;
-
-const createRoute: RouteAction = async (ctx) => {
+async function createRoute(ctx: ExtensionContext, escLabel = "back"): Promise<GridUpdate | undefined> {
   if (listRouteCandidates(ctx.modelRegistry.getAvailable()).length < 2) {
     ctx.ui.notify(routeHint(ctx), "warning");
-    return true;
+    return undefined;
   }
-  for (;;) {
-    const { routes } = currentConfig();
-    const escLabel = Object.keys(routes).length > 0 ? "back" : "close";
-    const views = pickerViews(ctx).map((view) => ({ ...view, escLabel }));
-    const source = await pickModel(ctx, "HA: model to fail over from", views);
-    if (!source) return false;
-    if (routes[source]) {
-      await editRoutes(ctx, source);
-      continue;
-    }
-    const targets = await pickFallbacks(ctx, source);
-    if (!targets) continue;
-    saveRoute(ctx, source, targets);
-    return true;
-  }
-};
-
-const editConfiguredRoutes: RouteAction = async (ctx) => {
-  await editRoutes(ctx);
-  return false;
-};
-
-const deleteRoute: RouteAction = async (ctx) => {
   const loaded = currentConfig();
   for (;;) {
-    const source = await pickConfiguredRoute(ctx, "HA: route to delete", loaded.routes);
-    if (!source) return false;
-    const { [source]: targets, ...routes } = loaded.routes;
-    if (!await ctx.ui.confirm("Delete route", `Delete '${formatRoute(source, targets!)}'?`)) continue;
+    const views = pickerViews(ctx).map((view) => ({ ...view, escLabel }));
+    const source = await pickModel(ctx, "HA: model to fail over from", views);
+    if (!source) return undefined;
+    const focus: RouteCell = { kind: "fallback", source, index: 0, column: 1 };
+    if (loaded.routes[source]) return { focus, note: `${source} already has a route.` };
+    const targets = await pickFallbacks(ctx, source);
+    if (!targets) continue;
+    const routes = { ...loaded.routes, [source]: targets };
     saveConfig({ ...loaded, routes });
-    ctx.ui.notify(`[HA] Route '${source}' deleted.`, "info");
-    return true;
+    return { focus, note: describeSavedChanges(loaded.routes, routes) };
   }
-};
-
-async function pickConfiguredRoute(ctx: ExtensionContext, title: string, routes: Record<string, string[]>): Promise<string | undefined> {
-  const sources = Object.keys(routes).sort();
-  const width = Math.max(...sources.map((source) => source.length));
-  const options = sources.map((source) => ({ value: source, label: formatRoute(source.padEnd(width), routes[source]!) }));
-  return pickModel(ctx, title, [{ label: "configured routes", options }]);
 }
 
 function pickRoutedModel(ctx: ExtensionContext, title: string, routes: Record<string, string[]>): Promise<string | undefined> {
@@ -350,13 +362,13 @@ function pickRoutedModel(ctx: ExtensionContext, title: string, routes: Record<st
 }
 
 /** Swap one model for another across every route, after previewing the changes. */
-const replaceModel: RouteAction = async (ctx) => {
+async function replaceModel(ctx: ExtensionContext): Promise<GridUpdate | undefined> {
   const loaded = currentConfig();
   const { routes } = loaded;
   let oldModel: string | undefined;
   for (;;) {
     oldModel ??= await pickRoutedModel(ctx, "HA: model to replace", routes);
-    if (!oldModel) return false;
+    if (!oldModel) return undefined;
     const newModel = await pickModel(ctx, `HA: replacement for ${oldModel}`, pickerViews(ctx, [oldModel]));
     if (!newModel) {
       oldModel = undefined;
@@ -366,8 +378,7 @@ const replaceModel: RouteAction = async (ctx) => {
     const next = replaceRoutedModel(routes, oldModel, newModel);
     const changes = describeRouteChanges(routes, next);
     if (changes.length === 0) {
-      ctx.ui.notify(`[HA] Nothing to change: no route falls back to ${oldModel} and ${newModel} already has its own route.`, "info");
-      return true;
+      return { note: `Nothing to change: no route falls back to ${oldModel} and ${newModel} already has its own route.` };
     }
 
     const preview = [`${oldModel} ⇒ ${newModel}`, "", ...changes];
@@ -376,21 +387,20 @@ const replaceModel: RouteAction = async (ctx) => {
     }
     if (!await ctx.ui.confirm("Replace model", preview.join("\n"))) continue;
     saveConfig({ ...loaded, routes: next });
-    ctx.ui.notify(`[HA] Replaced ${oldModel} with ${newModel}:\n${changes.join("\n")}`, "info");
-    return true;
+    return { note: `Replaced ${oldModel} with ${newModel}:\n${changes.join("\n")}` };
   }
-};
+}
 
 /**
  * Remove a model from every chain, after previewing the changes. Its own route is deleted, and so
  * is any route it was the only fallback of.
  */
-const deleteModel: RouteAction = async (ctx) => {
+async function deleteModel(ctx: ExtensionContext): Promise<GridUpdate | undefined> {
   const loaded = currentConfig();
   const { routes } = loaded;
   for (;;) {
     const model = await pickRoutedModel(ctx, "HA: model to delete from routes", routes);
-    if (!model) return false;
+    if (!model) return undefined;
 
     const next = Object.fromEntries(
       Object.entries(routes)
@@ -401,18 +411,9 @@ const deleteModel: RouteAction = async (ctx) => {
     const changes = describeRouteChanges(routes, next).join("\n");
     if (!await ctx.ui.confirm("Delete model", `Delete ${model} from every route?\n\n${changes}`)) continue;
     saveConfig({ ...loaded, routes: next });
-    ctx.ui.notify(`[HA] Deleted ${model} from every route:\n${changes}`, "info");
-    return true;
+    return { note: `Deleted ${model} from every route:\n${changes}` };
   }
-};
-
-const ROUTE_ACTIONS: Record<string, RouteAction> = {
-  "Create route": createRoute,
-  "Edit route": editConfiguredRoutes,
-  "Replace model": replaceModel,
-  "Delete route": deleteRoute,
-  "Delete model": deleteModel,
-};
+}
 
 export default function extension(pi: ExtensionAPI): void {
   const persistState = () => {
@@ -460,7 +461,7 @@ export default function extension(pi: ExtensionAPI): void {
   });
 
   pi.registerCommand("ha-route", {
-    description: "Create, edit, or delete model failover routes, or replace or delete a model across all of them",
+    description: "Manage model failover routes",
     handler: async (args, ctx) => {
       const [source, ...targets] = args.trim().split(/\s+/).filter(Boolean);
       if (source) {
@@ -469,16 +470,9 @@ export default function extension(pi: ExtensionAPI): void {
         return;
       }
 
-      if (Object.keys(currentConfig().routes).length === 0) {
-        await createRoute(ctx);
-        return;
-      }
-      for (;;) {
-        const action = await pickModel(ctx, "HA: route action", [
-          { label: "actions", options: Object.keys(ROUTE_ACTIONS), escLabel: "close" },
-        ]);
-        if (!action || await ROUTE_ACTIONS[action]!(ctx)) return;
-      }
+      if (Object.keys(currentConfig().routes).length > 0) return manageRoutes(ctx);
+      const created = await createRoute(ctx, "close");
+      if (created) await manageRoutes(ctx, created);
     },
   });
 

@@ -4,7 +4,10 @@ import { summarizeRoutes } from "./ha-core.ts";
 export type RouteCell =
   | { kind: "fallback"; source: string; index: number; /** Position in the displayed chain. */ column: number }
   | { kind: "add"; source: string }
-  | { kind: "mirror"; source: string };
+  | { kind: "mirror"; source: string }
+  | { kind: "delete"; source: string }
+  /** Actions on the whole configuration, in the last row, which has no models. */
+  | { kind: "add-route" | "replace-model" | "delete-model"; source: "" };
 
 export interface RouteRow {
   models: string[];
@@ -12,16 +15,20 @@ export interface RouteRow {
   cells: RouteCell[];
 }
 
-/** The `/ha` rows with what can be selected in each one. In `A ↔ B` each side is the other's fallback. */
+/** The `/ha` rows with what can be selected in each one, then the general actions. In `A ↔ B` each side is the other's fallback. */
 export function routeRows(routes: Record<string, string[]>): RouteRow[] {
-  return summarizeRoutes(routes).map(({ models, mirrored }) => {
+  const rows = summarizeRoutes(routes).map(({ models, mirrored }): RouteRow => {
     const [source, ...targets] = models as [string, ...string[]];
     const cells: RouteCell[] = targets.map((_, index) => ({ kind: "fallback", source, index, column: index + 1 }));
     if (mirrored) cells.unshift({ kind: "fallback", source: targets[0]!, index: 0, column: 0 });
     cells.push({ kind: "add", source });
     if (targets.length === 1) cells.push({ kind: "mirror", source });
+    cells.push({ kind: "delete", source });
     return { models, mirrored, cells };
   });
+  const actions: RouteCell[] = [{ kind: "add-route", source: "" }];
+  if (rows.length > 0) actions.push({ kind: "replace-model", source: "" }, { kind: "delete-model", source: "" });
+  return [...rows, { models: [], mirrored: false, cells: actions }];
 }
 
 const sameCell = (a: RouteCell, b: RouteCell) =>

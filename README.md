@@ -19,34 +19,39 @@ pi install git:github.com/marcoscale98/pi-high-availability
 
 ## Configure routes
 
-Esegui `/ha-route` senza argomenti e scegli i modelli dal picker: prima il modello sorgente, poi
+Se non hai ancora route, esegui `/ha-route` senza argomenti e scegli i modelli dal picker: prima il modello sorgente, poi
 un fallback alla volta. Digita per filtrare la lista per sottostringa. Dopo aver scelto almeno un
 fallback, scegli `✓ Save route` per terminare.
 
-Quando esistono già delle route, il primo picker permette di crearne una nuova, modificare una route
-esistente oppure eliminarla. Le route sono elencate con la catena completa e l’eliminazione richiede
-una conferma esplicita.
+Salvata la prima route si apre la schermata da cui le gestisci tutte, la stessa che `/ha-route` mostra
+subito quando esistono già delle route.
 
-`Edit route` mostra le stesse righe di `/ha`: `↑↓` cambia route, `←→` evidenzia un fallback e `Invio`
+Trovi le stesse righe di `/ha`: `↑↓` cambia route, `←→` evidenzia un fallback e `Invio`
 apre la scelta del modello che lo sostituisce. Se la catena ha più fallback, da lì puoi anche spostarlo
 o rimuoverlo. Ogni modifica è salvata subito e la riga in alto riporta com’era prima.
 
-Accanto a ogni route trovi due comandi:
+Accanto a ogni route trovi questi comandi:
 
 - `+ add` aggiunge un fallback in coda (in `A ↔ B`, alla route del modello a sinistra).
 - `[ ] mirror` crea la route inversa, `[x] mirror` la elimina. È disponibile per le route con un solo
   fallback e chiede conferma se l’altro modello ha già una route diversa.
+- `✕ delete` elimina la route dopo conferma. Su `A ↔ B` elimina entrambe le direzioni: per toglierne
+  una sola usa `mirror`.
+
+L’ultima riga contiene le azioni generali: `+ Add route`, `⇄ Replace model` e `✕ Delete model`. Dalla
+prima route la raggiungi con `↑`.
+
+`+ Add route` crea una nuova route. Se scegli un modello che ne ha già una, la griglia
+ti porta su quella esistente.
 
 Sostituendo un lato di `A ↔ B` la nuova coppia resta speculare, a meno che il nuovo modello abbia già
 una sua route. Il modello sostituito conserva la propria.
 
-Se crei una route per un modello che ne ha già una, si apre la modifica di quella esistente.
-
-`Esc` torna indietro di una schermata; dal menu principale chiude il comando.
+`Esc` torna indietro di una schermata; dalla schermata delle route chiude il comando.
 
 ### Sostituire un modello in tutte le route
 
-Quando esce un nuovo modello, esegui `/ha-route` e scegli `Replace model`: indica il modello da
+Quando esce un nuovo modello, esegui `/ha-route` e scegli `⇄ Replace model`: indica il modello da
 sostituire, poi quello nuovo. Prima di salvare vedi l’elenco delle route modificate (`~`), aggiunte
 (`+`) ed eliminate (`-`) e confermi.
 
@@ -58,7 +63,7 @@ sostituire, poi quello nuovo. Prima di salvare vedi l’elenco delle route modif
 
 ### Eliminare un modello da tutte le route
 
-Esegui `/ha-route`, scegli `Delete model` e indica uno dei modelli presenti nelle route. Prima di
+Esegui `/ha-route`, scegli `✕ Delete model` e indica uno dei modelli presenti nelle route. Prima di
 salvare vedi l’elenco delle route modificate (`~`) ed eliminate (`-`) e confermi.
 
 - Se la catena contiene altri fallback, la route resta e perde solo quel modello.
@@ -93,10 +98,8 @@ are summarized as `A ↔ B`. `⛔` marks every model whose provider is in cooldo
 
 ### `/ha-route [<source> <fallback> ...]`
 
-Crea o sostituisce la lista ordinata dei fallback di un modello. Senza argomenti apre un picker
-filtrabile sui modelli configurati per la sessione, con `tab` per passare a tutti i modelli dei
-provider autenticati. Se esistono route, consente anche di modificarle, eliminarle o
-sostituire o eliminare un modello in tutte.
+Con gli argomenti crea o sostituisce la lista ordinata dei fallback di un modello. Senza argomenti apre
+la schermata interattiva per gestire le route e per sostituire o eliminare un modello in tutte.
 
 ## Configuration
 
@@ -126,7 +129,7 @@ Actions can be `next_provider`, `retry`, or `stop`. `policyErrorAction` applies 
 
 On first load, the extension removes the legacy `credentials`, `groups`, and `defaultGroup` fields. Credentials remain untouched in Pi's `auth.json`; model routes must be configured once with `/ha-route`.
 
-The credential commands `/ha-rename`, `/ha-activate`, and `/ha-clear` no longer exist. `/ha-route-delete` was removed too: run `/ha-route` and choose `Delete route`.
+The credential commands `/ha-rename`, `/ha-activate`, and `/ha-clear` no longer exist. `/ha-route-delete` was removed too: run `/ha-route` and use `✕ delete` next to the route.
 
 ## Multiple accounts for one provider
 
