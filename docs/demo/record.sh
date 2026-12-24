@@ -60,7 +60,7 @@ XML
 fi
 
 export PI_CODING_AGENT_DIR="$DEMO_DIR/agent" ANTHROPIC_API_KEY=demo OPENAI_API_KEY=demo
-export DEMO_PI="env HOME=$DEMO_DIR pi --offline --no-session --no-extensions --no-skills --no-prompt-templates --no-themes --no-context-files -e $root/extensions/index.ts"
+export DEMO_PI="env HOME=$DEMO_DIR pi --offline --no-session --no-extensions --no-skills --no-prompt-templates --no-themes --no-context-files --no-mcp --tools read,edit -e $root/extensions/index.ts"
 
 PORT=$port node "$here/mock-providers.mjs" >"$DEMO_DIR/mock.log" &
 mock_pid=$!

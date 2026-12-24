@@ -11,7 +11,7 @@ Set Padding 24
 Set Theme "Catppuccin Mocha"
 Set WindowBar Colorful
 Set BorderRadius 12
-Set Framerate 24
+Set Framerate 25
 Set TypingSpeed 45ms
 
 Hide
@@ -23,32 +23,32 @@ Show
 # 1. Opus runs out of quota halfway through a task, GPT finishes it.
 Sleep 700ms
 Type "The cart total is wrong, fix it"
-Sleep 400ms
+Sleep 2s
 Enter
 Sleep 9s
 
 # 2. Manage the routes: mirror one, then swap a fallback.
-Type "/ha-route"
-Sleep 300ms
+Type "/ha"
+Sleep 2s
 Enter
-Sleep 1800ms
+Sleep 2s
 Down
-Sleep 500ms
+Sleep 2s
 Right
-Sleep 350ms
+Sleep 2s
 Right
-Sleep 900ms
+Sleep 2s
 Space
 Sleep 2s
 Down
-Sleep 500ms
+Sleep 2s
 Left
-Sleep 350ms
+Sleep 2s
 Left
-Sleep 900ms
+Sleep 2s
 Enter
-Sleep 900ms
+Sleep 2s
 Type "6.1-terra"
-Sleep 900ms
+Sleep 2s
 Enter
-Sleep 3500ms
+Sleep 4s

@@ -58,6 +58,7 @@ function harness(choices: Choice[], available = models, confirmations: boolean[]
   const prompts: string[] = [];
   const notices: string[] = [];
   const confirmationPrompts: string[] = [];
+  let formatModel: ((model: string) => string) | undefined;
   const ctx = {
     scopedModels,
     modelRegistry: {
@@ -66,9 +67,10 @@ function harness(choices: Choice[], available = models, confirmations: boolean[]
         models.find((model) => model.provider === provider && model.id === id),
     },
     ui: {
-      async custom(factory: () => Promise<{ title: string; views: PickerView[]; rows?: RouteRow[]; note?: string }>) {
-        const { title, views, rows, note } = await factory();
+      async custom(factory: () => Promise<{ title: string; views: PickerView[]; rows?: RouteRow[]; note?: string; show?: (model: string) => string }>) {
+        const { title, views, rows, note, show } = await factory();
         if (rows) {
+          formatModel = show;
           const lines = rows.map(({ models, mirrored, cells }) =>
             models.join(mirrored ? " ↔ " : " → ") || cells.map((cell) => cell.kind).join(" | "));
           prompts.push([title, ...(note ? [note] : []), ...lines].join("\n"));
@@ -87,11 +89,11 @@ function harness(choices: Choice[], available = models, confirmations: boolean[]
       },
     },
   };
-  const show = async (mode: "tui" | "rpc") => {
-    await handlers.get("ha")!("", { ...ctx, mode });
-    return notices.at(-1)!;
+  return {
+    run: (args = "") => handlers.get("ha")!(args, ctx),
+    formatModel: (model: string) => formatModel!(model),
+    prompts, notices, confirmationPrompts,
   };
-  return { show, run: () => handlers.get("ha-route")!("", ctx), prompts, notices, confirmationPrompts };
 }
 
 const setRoutes = (routes: Record<string, string[]>) => writeFileSync(
@@ -100,7 +102,7 @@ const setRoutes = (routes: Record<string, string[]>) => writeFileSync(
 );
 const routes = () => JSON.parse(readFileSync(join(agentDir, "ha.json"), "utf8")).routes;
 
-test("/ha-route without arguments saves the picked chain", async () => {
+test("/ha without arguments saves the picked chain", async () => {
   setRoutes({});
   const { run, prompts } = harness([
     "anthropic/claude-opus-5",
@@ -345,7 +347,7 @@ for (const [step, choices] of [
   });
 }
 
-/** Run /ha-route with the given grid and picker choices. */
+/** Run /ha with the given grid and picker choices. */
 async function edit(initial: Record<string, string[]>, choices: Choice[], confirmations: boolean[] = []) {
   setRoutes(initial);
   const { run, prompts, confirmationPrompts } = harness([...choices], models, confirmations);
@@ -353,7 +355,7 @@ async function edit(initial: Record<string, string[]>, choices: Choice[], confir
   return { saved: routes(), screens: prompts, confirmationPrompts };
 }
 
-test("/ha-route opens on the same rows as /ha", async () => {
+test("/ha opens the route grid and shows mirrored routes on a single row", async () => {
   const { screens } = await edit({ "a/one": ["b/two"], "c/three": ["b/two", "a/one"], "b/two": ["a/one"] }, []);
 
   assert.equal(screens[0], `HA: routes\na/one ↔ b/two\nc/three → b/two → a/one\n${ACTIONS}`);
@@ -548,27 +550,28 @@ test("adding a route for a model that already has one points at the existing rou
   assert.deepEqual(routes(), { [OPUS]: [SOL, TERRA] });
 });
 
-test("/ha summarizes two mirrored routes on one line", async () => {
-  setRoutes({
-    "a/one": ["b/two"],
-    "c/three": ["b/two"],
-    "b/two": ["a/one"],
-    "d/four": ["e/five", "a/one"],
-    "e/five": ["d/four"],
-  });
-
-  assert.equal(await harness([]).show("rpc"), [
-    "- a/one ↔ b/two",
-    "- c/three → b/two",
-    "- d/four → e/five → a/one",
-    "- e/five → d/four",
-  ].join("\n"));
+test("/ha with arguments saves the route without opening the grid", async () => {
+  setRoutes({ "a/one": ["b/old"] });
+  const { run, prompts } = harness([]);
+  await run("a/one b/two c/three");
+  assert.deepEqual(routes(), { "a/one": ["b/two", "c/three"] });
+  assert.deepEqual(prompts, []);
 });
 
-test("/ha gives every model its own color in the terminal, the same on every line", async () => {
+test("/ha with no fallback points to the new command without changing routes", async () => {
+  setRoutes({ "a/one": ["b/two"] });
+  const { run, notices } = harness([]);
+  await run("a/one");
+  assert.match(notices[0]!, /Usage: \/ha </);
+  assert.deepEqual(routes(), { "a/one": ["b/two"] });
+});
+
+test("/ha gives every model its own consistent color in the grid", async () => {
   setRoutes({ "a/one": ["b/two"], "c/three": ["b/two"], "d/four": ["a/one"] });
 
-  const output = await harness([]).show("tui");
+  const { run, formatModel } = harness([]);
+  await run();
+  const output = ["a/one", "b/two", "c/three", "b/two", "d/four", "a/one"].map(formatModel).join(" ");
 
   const colors = new Map<string, Set<string>>();
   for (const [, color, model] of output.matchAll(/\x1b\[38;5;(\d+)m([^\x1b]+)\x1b\[39m/g)) {

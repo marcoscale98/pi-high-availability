@@ -16,7 +16,6 @@ import {
   replaceRoutedModel,
   resolveModelId,
   selectRouteModel,
-  summarizeRoutes,
   type ErrorAction,
   type ExhaustionEntry,
   type HaConfig,
@@ -78,9 +77,9 @@ function parseRetryAfterMs(headers: Record<string, string>): number | undefined 
 function routeHint(ctx?: ExtensionContext): string {
   const current = ctx?.model ? `${ctx.model.provider}/${ctx.model.id}` : "<source-provider/model-id>";
   return [
-    "Run /ha-route with no arguments to pick the models from a list.",
-    "Usage: /ha-route <source-provider/model-id> <fallback-provider/model-id> [...]",
-    `Example: /ha-route ${current} <fallback-provider/model-id>`,
+    "Run /ha with no arguments to pick the models from a list.",
+    "Usage: /ha <source-provider/model-id> <fallback-provider/model-id> [...]",
+    `Example: /ha ${current} <fallback-provider/model-id>`,
   ].join("\n");
 }
 
@@ -437,30 +436,6 @@ export default function extension(pi: ExtensionAPI): void {
   });
 
   pi.registerCommand("ha", {
-    description: "Show model failover routes",
-    handler: async (_args, ctx) => {
-      const loaded = loadConfig();
-      if (!loaded) {
-        ctx.ui.notify(`${routeHint(ctx)}\n\nConfig: ${CONFIG_PATH}`, "warning");
-        return;
-      }
-
-      const routes = Object.entries(loaded.routes);
-      if (routes.length === 0) {
-        ctx.ui.notify(routeHint(ctx), "warning");
-        return;
-      }
-
-      const show = modelFormatter(loaded.routes, ctx.mode === "tui");
-      const lines = summarizeRoutes(loaded.routes).map(
-        ({ models, mirrored }) => `- ${models.map(show).join(mirrored ? " ↔ " : " → ")}`,
-      );
-      // Pi shows notifications dimmed: leave dim mode first, or the colors look washed out.
-      ctx.ui.notify(`${ctx.mode === "tui" ? "\x1b[22m" : ""}${lines.join("\n")}`, "info");
-    },
-  });
-
-  pi.registerCommand("ha-route", {
     description: "Manage model failover routes",
     handler: async (args, ctx) => {
       const [source, ...targets] = args.trim().split(/\s+/).filter(Boolean);

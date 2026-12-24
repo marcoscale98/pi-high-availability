@@ -6,10 +6,10 @@
 </p>
 
 <p align="center">
-  <a href="docs/demo/demo.mp4"><img src="docs/demo/demo.gif" alt="Claude Opus hits a 429 while fixing a bug, the extension switches to GPT, which finishes the fix. Then /ha-route opens the route grid, where a route is mirrored and a fallback is replaced." width="900"></a>
+  <a href="docs/demo/demo.mp4"><img src="docs/demo/demo.gif" alt="Claude Opus hits a 429 while fixing a bug, the extension switches to GPT, which finishes the fix. Then /ha opens the route grid, a route is mirrored, and a fallback is replaced." width="900"></a>
 </p>
 
-<p align="center"><sub>Real Pi, real extension, <a href="docs/demo/mock-providers.mjs">mock providers</a>: no quota was burned for this recording. Click for the MP4.</sub></p>
+<p align="center"><sub>Recorded in Pi with the real extension and <a href="docs/demo/mock-providers.mjs">local mock providers</a>. Click for the MP4.</sub></p>
 
 ## Install
 
@@ -17,7 +17,7 @@
 pi install git:github.com/marcoscale98/pi-high-availability
 ```
 
-Then run `/ha-route` in Pi, pick a model and the one that should take over from it. That's the whole setup.
+Then run `/ha` in Pi, pick a model and the one that should take over from it. That's the whole setup.
 
 ## What happens when a model fails
 
@@ -37,7 +37,7 @@ The cooldown covers the whole provider, because a quota usually does too. It las
 
 ## Manage routes
 
-`/ha-route` opens a grid with every route you have:
+`/ha` is the only command you need to view and manage failover routes. It opens a grid with every route you have:
 
 ```text
  ❯ anthropic/claude-opus-5-5 ↔ openai/gpt-6.2-sol       + add  [x] mirror  ✕ delete
@@ -74,12 +74,11 @@ The old model keeps its own route, and the new one gets a copy unless it already
 
 | Command | What it does |
 |---|---|
-| `/ha-route` | Open the route grid |
-| `/ha-route <source> <fallback> [...]` | Set a route directly, replacing the existing one without asking |
-| `/ha` | Show routes and cooldowns |
+| `/ha` | Open the route grid to view routes and cooldowns, or edit routes |
+| `/ha <source> <fallback> [...]` | Set a route directly, replacing the existing one without asking |
 
 ```text
-/ha-route anthropic/claude-opus-5-5 openai/gpt-6.2-sol openai/gpt-6.1-terra
+/ha anthropic/claude-opus-5-5 openai/gpt-6.2-sol openai/gpt-6.1-terra
 ```
 
 ## Configuration
@@ -126,9 +125,9 @@ Each kind of error can have its own action:
 <details>
 <summary>Upgrading from an older version</summary>
 
-The first load removes the old `credentials`, `groups` and `defaultGroup` fields from `ha.json`. Your logins in `auth.json` are not touched, but you need to set the routes once with `/ha-route`.
+The first load removes the old `credentials`, `groups` and `defaultGroup` fields from `ha.json`. Your logins in `auth.json` are not touched, but if you're upgrading from that format, you need to set the routes once with `/ha`.
 
-`/ha-rename`, `/ha-activate` and `/ha-clear` are gone. So is `/ha-route-delete`: use `✕ delete` in the grid.
+`/ha-route` is now `/ha`, which replaces the old read-only summary. `/ha-rename`, `/ha-activate` and `/ha-clear` are gone. So is `/ha-route-delete`: use `✕ delete` in the grid.
 
 </details>
 
