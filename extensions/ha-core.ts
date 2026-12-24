@@ -178,6 +178,13 @@ export function replaceRoutedModel(
   return next;
 }
 
+/** Whether two routes point only at each other. */
+export function isMirrored(routes: Record<string, string[]>, source: string): boolean {
+  const targets = routes[source] ?? [];
+  const back = routes[targets[0]!] ?? [];
+  return targets.length === 1 && targets[0] !== source && back.length === 1 && back[0] === source;
+}
+
 /** Changed routes only: `~` updated, `+` added, `-` removed. */
 export function describeRouteChanges(before: Record<string, string[]>, after: Record<string, string[]>): string[] {
   const lines: string[] = [];
@@ -193,14 +200,12 @@ export function describeRouteChanges(before: Record<string, string[]>, after: Re
 
 /** Routes in display order; two single-fallback routes pointing at each other become one mirrored entry. */
 export function summarizeRoutes(routes: Record<string, string[]>): { models: string[]; mirrored: boolean }[] {
-  const onlyFallback = (source: string) => (routes[source]?.length === 1 ? routes[source][0] : undefined);
   const shown = new Set<string>();
   const summary: { models: string[]; mirrored: boolean }[] = [];
   for (const [source, targets] of Object.entries(routes)) {
     if (shown.has(source)) continue;
-    const target = onlyFallback(source);
-    const mirrored = target !== undefined && target !== source && onlyFallback(target) === source;
-    if (mirrored) shown.add(target);
+    const mirrored = isMirrored(routes, source);
+    if (mirrored) shown.add(targets[0]!);
     summary.push({ models: [source, ...targets], mirrored });
   }
   return summary;

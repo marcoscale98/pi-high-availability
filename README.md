@@ -27,10 +27,20 @@ Quando esistono già delle route, il primo picker permette di crearne una nuova,
 esistente oppure eliminarla. Le route sono elencate con la catena completa e l’eliminazione richiede
 una conferma esplicita.
 
-La modifica parte dalla catena attuale: scegli un fallback per sostituirlo, spostarlo o rimuoverlo,
-oppure `+ Add fallback` per aggiungerne uno. Dopo una modifica vedi la catena attuale e quella nuova;
-nulla viene salvato finché non scegli `✓ Save route`. Se crei una route per un modello che ne ha già
-una, si apre la modifica di quella esistente.
+`Edit route` mostra le stesse righe di `/ha`: `↑↓` cambia route, `←→` evidenzia un fallback e `Invio`
+apre la scelta del modello che lo sostituisce. Se la catena ha più fallback, da lì puoi anche spostarlo
+o rimuoverlo. Ogni modifica è salvata subito e la riga in alto riporta com’era prima.
+
+Accanto a ogni route trovi due comandi:
+
+- `+ add` aggiunge un fallback in coda (in `A ↔ B`, alla route del modello a sinistra).
+- `[ ] mirror` crea la route inversa, `[x] mirror` la elimina. È disponibile per le route con un solo
+  fallback e chiede conferma se l’altro modello ha già una route diversa.
+
+Sostituendo un lato di `A ↔ B` la nuova coppia resta speculare, a meno che il nuovo modello abbia già
+una sua route. Il modello sostituito conserva la propria.
+
+Se crei una route per un modello che ne ha già una, si apre la modifica di quella esistente.
 
 `Esc` torna indietro di una schermata; dal menu principale chiude il comando.
 

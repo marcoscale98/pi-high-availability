@@ -8,6 +8,7 @@ import {
   describeRouteChanges,
   getProviderExhaustionKey,
   isExhausted,
+  isMirrored,
   markExhausted,
   listRouteCandidates,
   listRoutedModels,
@@ -21,6 +22,7 @@ import {
   type HaConfig,
 } from "./ha-core.ts";
 import type { PickerView } from "./model-picker.ts";
+import { type RouteCell, routeRows } from "./route-rows.ts";
 
 interface HaStateData {
   exhausted?: Record<string, ExhaustionEntry>;
@@ -60,6 +62,10 @@ function loadConfig(): HaConfig | null {
   }
 }
 
+function currentConfig(): HaConfig {
+  return loadConfig() ?? { routes: {}, defaultCooldownMs: 3_600_000 };
+}
+
 function parseRetryAfterMs(headers: Record<string, string>): number | undefined {
   const value = Object.entries(headers).find(([name]) => name.toLowerCase() === "retry-after")?.[1];
   if (!value) return undefined;
@@ -82,10 +88,31 @@ function routeHint(ctx?: ExtensionContext): string {
 const MODEL_COLORS = [32, 196, 165, 28, 132, 136, 99, 199, 30, 27, 161, 166, 97, 128, 169, 134];
 
 const SAVE_CHOICE = "✓ Save route";
-const ADD_FALLBACK_CHOICE = "+ Add fallback";
 const MOVE_UP_CHOICE = "↑ Move up";
 const MOVE_DOWN_CHOICE = "↓ Move down";
 const REMOVE_FALLBACK_CHOICE = "✕ Remove fallback";
+
+/** Color slot of each routed model. Kept across edits so that changing one model does not recolor the others. */
+const colorSlots = new Map<string, number>();
+
+/** Format models for the terminal: one color each, `⛔` when the provider is in cooldown. */
+function modelFormatter(routes: Record<string, string[]>, colored: boolean): (model: string) => string {
+  const models = listRoutedModels(routes);
+  for (const model of colorSlots.keys()) if (!models.includes(model)) colorSlots.delete(model);
+  for (const model of models) {
+    if (colorSlots.has(model)) continue;
+    const used = new Set(colorSlots.values());
+    let slot = 0;
+    while (used.has(slot)) slot++;
+    colorSlots.set(model, slot);
+  }
+  return (model) => {
+    const provider = model.slice(0, model.indexOf("/"));
+    const marker = isExhausted(state.exhausted, getProviderExhaustionKey(provider)) ? "⛔ " : "";
+    if (!colored) return `${marker}${model}`;
+    return `${marker}\x1b[38;5;${MODEL_COLORS[colorSlots.get(model)! % MODEL_COLORS.length]}m${model}\x1b[39m`;
+  };
+}
 
 function formatRoute(source: string, targets: string[]): string {
   return [source, ...targets].join(" → ");
@@ -157,47 +184,104 @@ async function editFallback(
   return targets.with(index, choice);
 }
 
-/** Edit a route starting from its current chain. Nothing is saved until the user chooses to. */
-async function editRoute(
+/** Show the edit grid and return the selected cell. */
+function pickRouteCell(
   ctx: ExtensionContext,
+  routes: Record<string, string[]>,
+  focus: RouteCell | undefined,
+  note: string | undefined,
+): Promise<RouteCell | undefined> {
+  return ctx.ui.custom<RouteCell | undefined>(async (tui, theme, keybindings, done) => {
+    const { RouteGridComponent } = await import("./route-grid.ts");
+    const options = { title: "HA: edit routes", note, rows: routeRows(routes), focus, show: modelFormatter(routes, true) };
+    return new RouteGridComponent(tui, theme, keybindings, options, done);
+  });
+}
+
+/** Add or remove the opposite of a one-to-one route. Undefined when the user keeps things as they are. */
+async function toggleMirror(
+  ctx: ExtensionContext,
+  routes: Record<string, string[]>,
   source: string,
-  saved: string[],
-  note?: string,
-): Promise<string[] | undefined> {
-  let targets = saved;
-  for (;;) {
-    const current = formatRoute(source, saved);
-    const edited = formatRoute(source, targets);
-    const changed = edited !== current;
-    const addViews = pickerViews(ctx, [source, ...targets]);
-    const canAdd = addViews.some((view) => view.options.length > 0);
-    const choice = await pickModel(
-      ctx,
-      ["HA: edit route", ...(note ? [note] : []), `Current: ${current}`, ...(changed ? [`New:     ${edited}`] : [])].join("\n"),
-      [{
-        label: "choose a fallback to change it",
-        options: [
-          ...(changed ? [SAVE_CHOICE] : []),
-          ...targets.map((target, index) => ({ value: target, label: `${index + 1}. ${target}` })),
-          ...(canAdd ? [ADD_FALLBACK_CHOICE] : []),
-        ],
-        escLabel: changed ? "discard" : "back",
-      }],
-    );
-    if (!choice) return undefined;
-    if (choice === SAVE_CHOICE) return targets;
-    if (choice === ADD_FALLBACK_CHOICE) {
-      const added = await pickModel(ctx, `HA: add fallback ${targets.length + 1}\nCurrent: ${edited}`, addViews);
-      if (added) targets = [...targets, added];
-    } else {
-      targets = await editFallback(ctx, source, targets, targets.indexOf(choice)) ?? targets;
-    }
+): Promise<Record<string, string[]> | undefined> {
+  const target = routes[source]![0]!;
+  if (isMirrored(routes, source)) {
+    const { [target]: _removed, ...rest } = routes;
+    return rest;
   }
+  if (routes[target]) {
+    const question = [
+      `${target} already has its own route. Replace it?`,
+      "",
+      `- ${formatRoute(target, routes[target])}`,
+      `+ ${formatRoute(target, [source])}`,
+    ];
+    if (!await ctx.ui.confirm("Mirror route", question.join("\n"))) return undefined;
+  }
+  return { ...routes, [target]: [source] };
+}
+
+/**
+ * Change or add a fallback. Undefined when the user goes back. A mirrored route stays mirrored
+ * with the new model, unless that model already has its own route; the old model keeps its route.
+ */
+async function changeFallback(
+  ctx: ExtensionContext,
+  routes: Record<string, string[]>,
+  cell: Exclude<RouteCell, { kind: "mirror" }>,
+): Promise<Record<string, string[]> | undefined> {
+  const { source } = cell;
+  const targets = routes[source]!;
+  if (cell.kind === "add") {
+    const title = `HA: add fallback ${targets.length + 1} for ${source}\nCurrent: ${formatRoute(source, targets)}`;
+    const added = await pickModel(ctx, title, pickerViews(ctx, [source, ...targets]));
+    return added ? { ...routes, [source]: [...targets, added] } : undefined;
+  }
+
+  const edited = await editFallback(ctx, source, targets, cell.index);
+  if (!edited) return undefined;
+  const next = { ...routes, [source]: edited };
+  if (isMirrored(routes, source)) next[edited[0]!] ??= [source];
+  return next;
+}
+
+/** Edit routes in the grid until esc. Every change is saved as soon as it is made. */
+async function editRoutes(ctx: ExtensionContext, focusOn?: string): Promise<void> {
+  let focus: RouteCell | undefined = focusOn ? { kind: "fallback", source: focusOn, index: 0, column: 1 } : undefined;
+  let note = focusOn ? `${focusOn} already has a route.` : undefined;
+  for (;;) {
+    const cell = await pickRouteCell(ctx, currentConfig().routes, focus, note);
+    if (!cell) return;
+    focus = cell;
+    note = undefined;
+
+    const loaded = currentConfig();
+    const next = cell.kind === "mirror"
+      ? await toggleMirror(ctx, loaded.routes, cell.source)
+      : await changeFallback(ctx, loaded.routes, cell);
+    if (!next) continue;
+    saveConfig({ ...loaded, routes: next });
+    note = describeSavedChanges(loaded.routes, next);
+  }
+}
+
+/** One line per changed route, with what it was before. */
+function describeSavedChanges(before: Record<string, string[]>, after: Record<string, string[]>): string {
+  const lines: string[] = [];
+  for (const source of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    const previous = before[source];
+    const current = after[source];
+    if (previous?.join() === current?.join()) continue;
+    if (!current) lines.push(`Deleted: ${formatRoute(source, previous!)}`);
+    else if (!previous) lines.push(`Added: ${formatRoute(source, current)}`);
+    else lines.push(`Saved: ${formatRoute(source, current)} (was → ${previous.join(" → ")})`);
+  }
+  return lines.join("\n");
 }
 
 /** Validate and save one route, replacing any existing route of the same source. */
 function saveRoute(ctx: ExtensionContext, source: string, targets: string[]): void {
-  const loaded = loadConfig() ?? { routes: {}, defaultCooldownMs: 3_600_000 };
+  const loaded = currentConfig();
   for (const id of [source, ...targets]) {
     if (!resolveModelId(id, ctx.modelRegistry)) {
       ctx.ui.notify(`[HA] Model '${id}' not found. Copy its exact ID from /model.`, "warning");
@@ -212,39 +296,37 @@ function saveRoute(ctx: ExtensionContext, source: string, targets: string[]): vo
  * A `/ha-route` menu action. Esc steps back one screen; the action resolves to false when that
  * leads back to the menu, and to true when it has finished and the command can close.
  */
-type RouteAction = (ctx: ExtensionContext, loaded: HaConfig) => Promise<boolean>;
+type RouteAction = (ctx: ExtensionContext) => Promise<boolean>;
 
-const createRoute: RouteAction = async (ctx, { routes }) => {
+const createRoute: RouteAction = async (ctx) => {
   if (listRouteCandidates(ctx.modelRegistry.getAvailable()).length < 2) {
     ctx.ui.notify(routeHint(ctx), "warning");
     return true;
   }
-  const escLabel = Object.keys(routes).length > 0 ? "back" : "close";
   for (;;) {
+    const { routes } = currentConfig();
+    const escLabel = Object.keys(routes).length > 0 ? "back" : "close";
     const views = pickerViews(ctx).map((view) => ({ ...view, escLabel }));
     const source = await pickModel(ctx, "HA: model to fail over from", views);
     if (!source) return false;
-    const targets = routes[source]
-      ? await editRoute(ctx, source, routes[source], "This model already has a route.")
-      : await pickFallbacks(ctx, source);
+    if (routes[source]) {
+      await editRoutes(ctx, source);
+      continue;
+    }
+    const targets = await pickFallbacks(ctx, source);
     if (!targets) continue;
     saveRoute(ctx, source, targets);
     return true;
   }
 };
 
-const editConfiguredRoute: RouteAction = async (ctx, { routes }) => {
-  for (;;) {
-    const source = await pickConfiguredRoute(ctx, "HA: route to edit", routes);
-    if (!source) return false;
-    const targets = await editRoute(ctx, source, routes[source]!);
-    if (!targets) continue;
-    saveRoute(ctx, source, targets);
-    return true;
-  }
+const editConfiguredRoutes: RouteAction = async (ctx) => {
+  await editRoutes(ctx);
+  return false;
 };
 
-const deleteRoute: RouteAction = async (ctx, loaded) => {
+const deleteRoute: RouteAction = async (ctx) => {
+  const loaded = currentConfig();
   for (;;) {
     const source = await pickConfiguredRoute(ctx, "HA: route to delete", loaded.routes);
     if (!source) return false;
@@ -268,7 +350,8 @@ function pickRoutedModel(ctx: ExtensionContext, title: string, routes: Record<st
 }
 
 /** Swap one model for another across every route, after previewing the changes. */
-const replaceModel: RouteAction = async (ctx, loaded) => {
+const replaceModel: RouteAction = async (ctx) => {
+  const loaded = currentConfig();
   const { routes } = loaded;
   let oldModel: string | undefined;
   for (;;) {
@@ -302,7 +385,8 @@ const replaceModel: RouteAction = async (ctx, loaded) => {
  * Remove a model from every chain, after previewing the changes. Its own route is deleted, and so
  * is any route it was the only fallback of.
  */
-const deleteModel: RouteAction = async (ctx, loaded) => {
+const deleteModel: RouteAction = async (ctx) => {
+  const loaded = currentConfig();
   const { routes } = loaded;
   for (;;) {
     const model = await pickRoutedModel(ctx, "HA: model to delete from routes", routes);
@@ -324,7 +408,7 @@ const deleteModel: RouteAction = async (ctx, loaded) => {
 
 const ROUTE_ACTIONS: Record<string, RouteAction> = {
   "Create route": createRoute,
-  "Edit route": editConfiguredRoute,
+  "Edit route": editConfiguredRoutes,
   "Replace model": replaceModel,
   "Delete route": deleteRoute,
   "Delete model": deleteModel,
@@ -366,14 +450,7 @@ export default function extension(pi: ExtensionAPI): void {
         return;
       }
 
-      const allModels = listRoutedModels(loaded.routes);
-      const show = (model: string) => {
-        const provider = model.slice(0, model.indexOf("/"));
-        const marker = isExhausted(state.exhausted, getProviderExhaustionKey(provider)) ? "⛔ " : "";
-        if (ctx.mode !== "tui") return `${marker}${model}`;
-        const color = MODEL_COLORS[allModels.indexOf(model) % MODEL_COLORS.length];
-        return `${marker}\x1b[38;5;${color}m${model}\x1b[39m`;
-      };
+      const show = modelFormatter(loaded.routes, ctx.mode === "tui");
       const lines = summarizeRoutes(loaded.routes).map(
         ({ models, mirrored }) => `- ${models.map(show).join(mirrored ? " ↔ " : " → ")}`,
       );
@@ -392,16 +469,15 @@ export default function extension(pi: ExtensionAPI): void {
         return;
       }
 
-      const loaded = loadConfig() ?? { routes: {}, defaultCooldownMs: 3_600_000 };
-      if (Object.keys(loaded.routes).length === 0) {
-        await createRoute(ctx, loaded);
+      if (Object.keys(currentConfig().routes).length === 0) {
+        await createRoute(ctx);
         return;
       }
       for (;;) {
         const action = await pickModel(ctx, "HA: route action", [
           { label: "actions", options: Object.keys(ROUTE_ACTIONS), escLabel: "close" },
         ]);
-        if (!action || await ROUTE_ACTIONS[action]!(ctx, loaded)) return;
+        if (!action || await ROUTE_ACTIONS[action]!(ctx)) return;
       }
     },
   });
