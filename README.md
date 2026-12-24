@@ -1,15 +1,15 @@
-# pi-high-availability
+<h1 align="center">pi-high-availability</h1>
 
-A small [Pi](https://github.com/earendil-works/pi) extension that retries a failed request on the configured fallback model.
+<p align="center">
+  <strong>Your model ran out of quota. Your task didn't have to stop.</strong><br>
+  A <a href="https://github.com/earendil-works/pi">Pi</a> extension that moves the session to a fallback model and keeps going.
+</p>
 
-## What it does
+<p align="center">
+  <a href="docs/demo/demo.mp4"><img src="docs/demo/demo.gif" alt="Claude Opus hits a 429 while fixing a bug, the extension switches to GPT, which finishes the fix. Then /ha-route opens the route grid, where a route is mirrored and a fallback is replaced." width="900"></a>
+</p>
 
-- Detects quota, capacity, authentication, and OpenAI usage-policy refusal errors.
-- Looks up the route for the failed model.
-- Switches to the first available fallback.
-- Sends `continue` to the fallback model.
-
-Pi remains the sole owner of credentials in `~/.pi/agent/auth.json`. This extension never reads, copies, renames, or writes credentials, so logging in again does not require any HA maintenance.
+<p align="center"><sub>Real Pi, real extension, <a href="docs/demo/mock-providers.mjs">mock providers</a>: no quota was burned for this recording. Click for the MP4.</sub></p>
 
 ## Install
 
@@ -17,105 +17,85 @@ Pi remains the sole owner of credentials in `~/.pi/agent/auth.json`. This extens
 pi install git:github.com/marcoscale98/pi-high-availability
 ```
 
-## Configure routes
+Then run `/ha-route` in Pi, pick a model and the one that should take over from it. That's the whole setup.
 
-Se non hai ancora route, esegui `/ha-route` senza argomenti e scegli i modelli dal picker: prima il modello sorgente, poi
-un fallback alla volta. Digita per filtrare la lista per sottostringa. Dopo aver scelto almeno un
-fallback, scegli `✓ Save route` per terminare.
+## What happens when a model fails
 
-Salvata la prima route si apre la schermata da cui le gestisci tutte, la stessa che `/ha-route` mostra
-subito quando esistono già delle route.
-
-Trovi le stesse righe di `/ha`: `↑↓` cambia route, `←→` evidenzia un fallback e `Invio`
-apre la scelta del modello che lo sostituisce. Se la catena ha più fallback, da lì puoi anche spostarlo
-o rimuoverlo. Ogni modifica è salvata subito e la riga in alto riporta com’era prima.
-
-Accanto a ogni route trovi questi comandi:
-
-- `+ add` aggiunge un fallback in coda (in `A ↔ B`, alla route del modello a sinistra).
-- `[ ] mirror` crea la route inversa, `[x] mirror` la elimina. È disponibile per le route con un solo
-  fallback e chiede conferma se l’altro modello ha già una route diversa.
-- `✕ delete` elimina la route dopo conferma. Su `A ↔ B` elimina entrambe le direzioni: per toglierne
-  una sola usa `mirror`.
-
-L’ultima riga contiene le azioni generali: `+ Add route`, `⇄ Replace model` e `✕ Delete model`. Dalla
-prima route la raggiungi con `↑`.
-
-`+ Add route` crea una nuova route. Se scegli un modello che ne ha già una, la griglia
-ti porta su quella esistente.
-
-Sostituendo un lato di `A ↔ B` la nuova coppia resta speculare, a meno che il nuovo modello abbia già
-una sua route. Il modello sostituito conserva la propria.
-
-`Esc` torna indietro di una schermata; dalla schermata delle route chiude il comando.
-
-### Sostituire un modello in tutte le route
-
-Quando esce un nuovo modello, esegui `/ha-route` e scegli `⇄ Replace model`: indica il modello da
-sostituire, poi quello nuovo. Prima di salvare vedi l’elenco delle route modificate (`~`), aggiunte
-(`+`) ed eliminate (`-`) e confermi.
-
-- Il nuovo modello prende il posto del vecchio in tutte le catene di fallback, nella stessa posizione.
-- La route che parte dal vecchio modello resta e viene copiata sul nuovo. Se il nuovo ha già una sua
-  route, questa ha la precedenza.
-- Un modello non compare mai due volte nella stessa catena né come fallback di se stesso; una route
-  rimasta senza fallback viene eliminata.
-
-### Eliminare un modello da tutte le route
-
-Esegui `/ha-route`, scegli `✕ Delete model` e indica uno dei modelli presenti nelle route. Prima di
-salvare vedi l’elenco delle route modificate (`~`) ed eliminate (`-`) e confermi.
-
-- Se la catena contiene altri fallback, la route resta e perde solo quel modello.
-- La route che parte dal modello, e quelle in cui era l’unico fallback, vengono eliminate.
-
-The picker starts on the session model scope (`enabledModels` / `--models`, the same set as
-`/scoped-models`) and switches to every model of a logged-in provider with `tab`. The filter text is
-kept across the switch. Without a configured scope there is a single view with all logged-in models.
-
-You can also pass the IDs directly (copy them from `/model`):
-
-```text
-/ha-route anthropic/claude-opus-5 openai-codex/gpt-5.6-sol
-/ha-route openai-codex/gpt-5.6-sol anthropic/claude-opus-5
-/ha-route anthropic/claude-sonnet-5 openai-codex/gpt-5.6-terra
+```mermaid
+flowchart LR
+    A[Model returns an error] --> B{Quota, capacity,<br>login or policy?}
+    B -- no --> C[Pi handles it as usual]
+    B -- yes --> D[Provider goes<br>into cooldown]
+    D --> E{Fallback<br>available?}
+    E -- yes --> F[Switch model and<br>send “continue”]
+    E -- no --> G[Tell you and stop]
 ```
 
-Routes are directional. Configure both directions when you want `A ↔ B`.
+The new model gets the same conversation, including the files already read and the edits already made. It picks up from there.
 
-Inspect all routes with:
+The cooldown covers the whole provider, because a quota usually does too. It lasts as long as the provider's `Retry-After` header says, or one hour when there is none. Until then, fallbacks from that provider are skipped.
+
+## Manage routes
+
+`/ha-route` opens a grid with every route you have:
 
 ```text
-/ha
+ ❯ anthropic/claude-opus-5-5 ↔ openai/gpt-6.2-sol       + add  [x] mirror  ✕ delete
+   anthropic/claude-haiku-5-5 → openai/gpt-6-luna       + add  [ ] mirror  ✕ delete
+
+   + Add route  ⇄ Replace model  ✕ Delete model
 ```
+
+`A → B` means B takes over when A fails. `A ↔ B` means they cover for each other. `⛔` marks models whose provider is in cooldown.
+
+| Key | What it does |
+|---|---|
+| `↑` `↓` | Change route. `↑` from the first one jumps to the actions at the bottom |
+| `←` `→` | Move between the fallbacks and the controls next to them |
+| `Enter` | Replace the highlighted fallback, or use the highlighted control |
+| Any text | Filter the routes |
+| `Esc` | Go back one screen, or close the grid |
+
+Changes are saved as you make them, and the line at the top tells you what was there before.
+
+### Next to each route
+
+- **`+ add`** appends another fallback. They are tried in order. With two or more, press `Enter` on one to move or remove it.
+- **`mirror`** adds or removes the opposite route. It works on routes with a single fallback, and asks first if the other model already has a different route.
+- **`✕ delete`** removes the route after a confirmation. On `A ↔ B` it removes both directions.
+
+### When a new model comes out
+
+This is what **`⇄ Replace model`** is for. Choose the old model, choose the new one, check the preview and confirm. The new model takes the old one's place in every chain.
+
+The old model keeps its own route, and the new one gets a copy unless it already has its own. Once you no longer use the old model, **`✕ Delete model`** removes it everywhere. Longer chains just lose that model; routes that start from it, or had no other fallback, are deleted.
 
 ## Commands
 
-### `/ha`
+| Command | What it does |
+|---|---|
+| `/ha-route` | Open the route grid |
+| `/ha-route <source> <fallback> [...]` | Set a route directly, replacing the existing one without asking |
+| `/ha` | Show routes and cooldowns |
 
-Shows the configured routes, with a distinct color for each model. Two routes that mirror each other
-are summarized as `A ↔ B`. `⛔` marks every model whose provider is in cooldown.
-
-### `/ha-route [<source> <fallback> ...]`
-
-Con gli argomenti crea o sostituisce la lista ordinata dei fallback di un modello. Senza argomenti apre
-la schermata interattiva per gestire le route e per sostituire o eliminare un modello in tutte.
+```text
+/ha-route anthropic/claude-opus-5-5 openai/gpt-6.2-sol openai/gpt-6.1-terra
+```
 
 ## Configuration
 
-Configuration lives at `~/.pi/agent/ha.json` and can also be edited directly:
+You only need this to change the defaults. Everything is in `~/.pi/agent/ha.json`:
 
 ```json
 {
   "routes": {
-    "anthropic/claude-opus-5": ["openai-codex/gpt-5.6-sol"],
-    "openai-codex/gpt-5.6-sol": ["anthropic/claude-opus-5"],
-    "anthropic/claude-sonnet-5": ["openai-codex/gpt-5.6-terra"]
+    "anthropic/claude-opus-5-5": ["openai/gpt-6.2-sol"],
+    "openai/gpt-6.2-sol": ["anthropic/claude-opus-5-5"]
   },
   "defaultCooldownMs": 3600000,
   "errorHandling": {
-    "capacityErrorAction": "next_provider",
     "quotaErrorAction": "next_provider",
+    "capacityErrorAction": "next_provider",
     "policyErrorAction": "next_provider",
     "retryTimeoutMs": 300000,
     "maxRetriesPerTurn": 3
@@ -123,28 +103,47 @@ Configuration lives at `~/.pi/agent/ha.json` and can also be edited directly:
 }
 ```
 
-Actions can be `next_provider`, `retry`, or `stop`. `policyErrorAction` applies to OpenAI usage-policy refusals (`invalid_prompt`, "flagged as potentially violating our usage policy"), which are often false positives that another model accepts. It defaults to `next_provider` and uses the same provider cooldown as quota and capacity errors.
+Each kind of error can have its own action:
 
-## Migrating from older versions
+| Setting | Applies to |
+|---|---|
+| `quotaErrorAction` | Rate and usage limits (`429`), and login errors (`401`, invalid API key) |
+| `capacityErrorAction` | Overloaded or unavailable providers (`503`) |
+| `policyErrorAction` | OpenAI usage-policy refusals. They are often false positives that another model accepts |
 
-On first load, the extension removes the legacy `credentials`, `groups`, and `defaultGroup` fields. Credentials remain untouched in Pi's `auth.json`; model routes must be configured once with `/ha-route`.
+- `next_provider` switches to the next available fallback. This is the default.
+- `retry` waits for `retryTimeoutMs`, then sends your last message again to the same model.
+- `stop` leaves the error alone.
 
-The credential commands `/ha-rename`, `/ha-activate`, and `/ha-clear` no longer exist. `/ha-route-delete` was removed too: run `/ha-route` and use `✕ delete` next to the route.
+`maxRetriesPerTurn` is the circuit breaker: after that many attempts the extension gives up instead of bouncing between models.
 
-## Multiple accounts for one provider
+## Good to know
 
-Multi-account management is intentionally outside this extension. Use a dedicated extension such as [`Sarrius/pi-multi-account`](https://github.com/Sarrius/pi-multi-account) if you need it. Review third-party extensions before installation because Pi extensions run with your user permissions.
+- **Your credentials stay in Pi.** The extension never reads or writes `auth.json`.
+- **One account per provider.** To rotate several accounts, look at [`Sarrius/pi-multi-account`](https://github.com/Sarrius/pi-multi-account). It is a third-party extension and runs with your permissions, so review it first.
+- **Known gap:** failover does not start when an OAuth refresh fails while a subagent is starting ([#3](https://github.com/marcoscale98/pi-high-availability/issues/3)).
 
-## Live E2E test
+<details>
+<summary>Upgrading from an older version</summary>
 
-The live test requires Herdr, valid Anthropic and OpenAI credentials, and an Anthropic account currently out of quota:
+The first load removes the old `credentials`, `groups` and `defaultGroup` fields from `ha.json`. Your logins in `auth.json` are not touched, but you need to set the routes once with `/ha-route`.
+
+`/ha-rename`, `/ha-activate` and `/ha-clear` are gone. So is `/ha-route-delete`: use `✕ delete` in the grid.
+
+</details>
+
+## Development
 
 ```bash
-npm run test:e2e
+npm test                  # unit tests, Node 22
+npm run test:e2e          # live failover inside Herdr
+./docs/demo/record.sh     # record the demo again (vhs, ttyd, ffmpeg, Chrome)
 ```
 
-It creates an isolated temporary Pi configuration, opens a background Herdr tab, starts Pi with only this extension, and verifies `anthropic/claude-haiku-4-5 → openai-codex/gpt-5.6-luna`. Override models with `HA_E2E_ANTHROPIC_MODEL` and `HA_E2E_OPENAI_MODEL`.
+The live test needs real Anthropic and OpenAI logins, with the Anthropic account out of quota. It runs in a temporary Pi configuration. `HA_E2E_ANTHROPIC_MODEL` and `HA_E2E_OPENAI_MODEL` change the models.
 
-## License
+## Credits and license
 
-MIT
+This project started from [Mark Burggraf's extension](https://github.com/burggraf/pi-high-availability) and [Andrea Baccega's fork](https://github.com/vekexasia/pi-high-availability). It is now maintained independently.
+
+[MIT](LICENSE)
