@@ -15,6 +15,7 @@ import {
   replaceRoutedModel,
   resolveModelId,
   selectRouteModel,
+  summarizeRoutes,
   type ErrorAction,
   type ExhaustionEntry,
   type HaConfig,
@@ -76,6 +77,9 @@ function routeHint(ctx?: ExtensionContext): string {
     `Example: /ha-route ${current} <fallback-provider/model-id>`,
   ].join("\n");
 }
+
+/** 256-color codes readable on light and dark backgrounds, ordered so the first ones differ the most. */
+const MODEL_COLORS = [32, 196, 165, 28, 132, 136, 99, 199, 30, 27, 161, 166, 97, 128, 169, 134];
 
 const SAVE_CHOICE = "✓ Save route";
 const ADD_FALLBACK_CHOICE = "+ Add fallback";
@@ -362,12 +366,19 @@ export default function extension(pi: ExtensionAPI): void {
         return;
       }
 
-      const lines = routes.map(([source, targets]) => {
-        const provider = source.slice(0, source.indexOf("/"));
-        const marker = isExhausted(state.exhausted, getProviderExhaustionKey(provider)) ? "⛔" : "-";
-        return `${marker} ${source} → ${targets.join(" → ")}`;
-      });
-      ctx.ui.notify(lines.join("\n"), "info");
+      const allModels = listRoutedModels(loaded.routes);
+      const show = (model: string) => {
+        const provider = model.slice(0, model.indexOf("/"));
+        const marker = isExhausted(state.exhausted, getProviderExhaustionKey(provider)) ? "⛔ " : "";
+        if (ctx.mode !== "tui") return `${marker}${model}`;
+        const color = MODEL_COLORS[allModels.indexOf(model) % MODEL_COLORS.length];
+        return `${marker}\x1b[38;5;${color}m${model}\x1b[39m`;
+      };
+      const lines = summarizeRoutes(loaded.routes).map(
+        ({ models, mirrored }) => `- ${models.map(show).join(mirrored ? " ↔ " : " → ")}`,
+      );
+      // Pi shows notifications dimmed: leave dim mode first, or the colors look washed out.
+      ctx.ui.notify(`${ctx.mode === "tui" ? "\x1b[22m" : ""}${lines.join("\n")}`, "info");
     },
   });
 

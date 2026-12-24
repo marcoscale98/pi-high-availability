@@ -78,7 +78,8 @@ Inspect all routes with:
 
 ### `/ha`
 
-Shows the configured routes and provider cooldowns.
+Shows the configured routes, with a distinct color for each model. Two routes that mirror each other
+are summarized as `A ↔ B`. `⛔` marks every model whose provider is in cooldown.
 
 ### `/ha-route [<source> <fallback> ...]`
 

@@ -65,7 +65,11 @@ function harness(choices: (string | undefined)[], available = models, confirmati
       },
     },
   };
-  return { run: () => handlers.get("ha-route")!("", ctx), prompts, notices, confirmationPrompts };
+  const show = async (mode: "tui" | "rpc") => {
+    await handlers.get("ha")!("", { ...ctx, mode });
+    return notices.at(-1)!;
+  };
+  return { show, run: () => handlers.get("ha-route")!("", ctx), prompts, notices, confirmationPrompts };
 }
 
 const setRoutes = (routes: Record<string, string[]>) => writeFileSync(
@@ -503,4 +507,35 @@ test("creating a route for a model that already has one edits the existing route
 
   assert.match(prompts[2]!, /^HA: edit route\nThis model already has a route\.\nCurrent: anthropic\/claude-opus-5 → openai-codex\/gpt-5\.6-sol/);
   assert.deepEqual(routes(), { [OPUS]: [SOL, TERRA] });
+});
+
+test("/ha summarizes two mirrored routes on one line", async () => {
+  setRoutes({
+    "a/one": ["b/two"],
+    "c/three": ["b/two"],
+    "b/two": ["a/one"],
+    "d/four": ["e/five", "a/one"],
+    "e/five": ["d/four"],
+  });
+
+  assert.equal(await harness([]).show("rpc"), [
+    "- a/one ↔ b/two",
+    "- c/three → b/two",
+    "- d/four → e/five → a/one",
+    "- e/five → d/four",
+  ].join("\n"));
+});
+
+test("/ha gives every model its own color in the terminal, the same on every line", async () => {
+  setRoutes({ "a/one": ["b/two"], "c/three": ["b/two"], "d/four": ["a/one"] });
+
+  const output = await harness([]).show("tui");
+
+  const colors = new Map<string, Set<string>>();
+  for (const [, color, model] of output.matchAll(/\x1b\[38;5;(\d+)m([^\x1b]+)\x1b\[39m/g)) {
+    colors.set(model!, (colors.get(model!) ?? new Set()).add(color!));
+  }
+  assert.deepEqual([...colors.keys()].sort(), ["a/one", "b/two", "c/three", "d/four"]);
+  assert.ok([...colors.values()].every((used) => used.size === 1));
+  assert.equal(new Set([...colors.values()].flatMap((used) => [...used])).size, 4);
 });
