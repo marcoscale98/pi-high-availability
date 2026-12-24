@@ -82,6 +82,7 @@ const CREATE_ROUTE_CHOICE = "Create route";
 const EDIT_ROUTE_CHOICE = "Edit route";
 const DELETE_ROUTE_CHOICE = "Delete route";
 const REPLACE_MODEL_CHOICE = "Replace model";
+const DELETE_MODEL_CHOICE = "Delete model";
 
 /**
  * Show the filterable model picker. The TUI component is imported inside the factory so this
@@ -142,12 +143,14 @@ async function pickConfiguredRoute(ctx: ExtensionContext, routes: Record<string,
   return pickModel(ctx, "HA: route", [{ label: "configured routes", options: Object.keys(routes).sort() }]);
 }
 
+function pickRoutedModel(ctx: ExtensionContext, title: string, routes: Record<string, string[]>): Promise<string | undefined> {
+  return pickModel(ctx, title, [{ label: "models in routes", options: listRoutedModels(routes) }]);
+}
+
 /** Swap one model for another across every route, after previewing the changes. */
 async function replaceModel(ctx: ExtensionContext, loaded: HaConfig): Promise<void> {
   const { routes } = loaded;
-  const oldModel = await pickModel(ctx, "HA: model to replace", [
-    { label: "models in routes", options: listRoutedModels(routes) },
-  ]);
+  const oldModel = await pickRoutedModel(ctx, "HA: model to replace", routes);
   if (!oldModel) return;
   const newModel = await pickModel(ctx, `HA: replacement for ${oldModel}`, pickerViews(ctx, [oldModel]));
   if (!newModel) return;
@@ -166,6 +169,27 @@ async function replaceModel(ctx: ExtensionContext, loaded: HaConfig): Promise<vo
   if (!await ctx.ui.confirm("Replace model", preview.join("\n"))) return;
   saveConfig({ ...loaded, routes: next });
   ctx.ui.notify(`[HA] Replaced ${oldModel} with ${newModel}:\n${changes.join("\n")}`, "info");
+}
+
+/**
+ * Remove a model from every chain, after previewing the changes. Its own route is deleted, and so
+ * is any route it was the only fallback of.
+ */
+async function deleteModel(ctx: ExtensionContext, loaded: HaConfig): Promise<void> {
+  const { routes } = loaded;
+  const model = await pickRoutedModel(ctx, "HA: model to delete from routes", routes);
+  if (!model) return;
+
+  const next = Object.fromEntries(
+    Object.entries(routes)
+      .filter(([source]) => source !== model)
+      .map(([source, targets]) => [source, targets.filter((target) => target !== model)] as const)
+      .filter(([, targets]) => targets.length > 0),
+  );
+  const changes = describeRouteChanges(routes, next).join("\n");
+  if (!await ctx.ui.confirm("Delete model", `Delete ${model} from every route?\n\n${changes}`)) return;
+  saveConfig({ ...loaded, routes: next });
+  ctx.ui.notify(`[HA] Deleted ${model} from every route:\n${changes}`, "info");
 }
 
 export default function extension(pi: ExtensionAPI): void {
@@ -214,7 +238,7 @@ export default function extension(pi: ExtensionAPI): void {
   });
 
   pi.registerCommand("ha-route", {
-    description: "Create, edit, or delete model failover routes, or replace a model in all of them",
+    description: "Create, edit, or delete model failover routes, or replace or delete a model across all of them",
     handler: async (args, ctx) => {
       const words = args.trim().split(/\s+/).filter(Boolean);
       let picked: string[] | undefined;
@@ -228,10 +252,11 @@ export default function extension(pi: ExtensionAPI): void {
         } else {
           const action = await pickModel(ctx, "HA: route action", [{
             label: "actions",
-            options: [CREATE_ROUTE_CHOICE, EDIT_ROUTE_CHOICE, REPLACE_MODEL_CHOICE, DELETE_ROUTE_CHOICE],
+            options: [CREATE_ROUTE_CHOICE, EDIT_ROUTE_CHOICE, REPLACE_MODEL_CHOICE, DELETE_ROUTE_CHOICE, DELETE_MODEL_CHOICE],
           }]);
           if (!action) return;
           if (action === REPLACE_MODEL_CHOICE) return replaceModel(ctx, existing!);
+          if (action === DELETE_MODEL_CHOICE) return deleteModel(ctx, existing!);
           if (action === CREATE_ROUTE_CHOICE) {
             picked = await pickRoute(ctx);
           } else {

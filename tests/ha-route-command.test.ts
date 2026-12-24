@@ -317,3 +317,36 @@ test("a new model that only fell back to the old one inherits the old route", as
 
   assert.deepEqual(saved, { "a/old": ["b/x"], "a/new": ["b/x"] });
 });
+
+test("deleting a model removes it from longer chains and deletes routes that depend only on it", async () => {
+  setRoutes({
+    "a/old": ["b/x"],
+    "b/x": ["b/y", "a/old", "c/z"],
+    "b/y": ["a/old"],
+    "c/z": ["b/x"],
+  });
+  const { run, confirmationPrompts, notices } = harness(["Delete model", "a/old"], models, [true]);
+
+  await run();
+
+  assert.deepEqual(routes(), { "b/x": ["b/y", "c/z"], "c/z": ["b/x"] });
+  assert.equal(confirmationPrompts.length, 1);
+  assert.match(confirmationPrompts[0]!, /- a\/old → b\/x\n~ b\/x → b\/y → c\/z\n- b\/y → a\/old$/);
+  assert.equal(notices.length, 1);
+});
+
+for (const [step, choices] of [
+  ["model", ["Delete model", undefined]],
+  ["confirmation", ["Delete model", "openai-codex/gpt-5.6-sol"]],
+] as [string, (string | undefined)[]][]) {
+  test(`cancelling a model deletion at the ${step} leaves configuration unchanged`, async () => {
+    setRoutes({ "anthropic/claude-opus-5": ["openai-codex/gpt-5.6-sol"] });
+    const before = readFileSync(join(agentDir, "ha.json"), "utf8");
+    const { run, notices } = harness(choices, models, [false]);
+
+    await run();
+
+    assert.equal(readFileSync(join(agentDir, "ha.json"), "utf8"), before);
+    assert.deepEqual(notices, []);
+  });
+}

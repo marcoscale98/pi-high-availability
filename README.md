@@ -39,6 +39,14 @@ sostituire, poi quello nuovo. Prima di salvare vedi l’elenco delle route modif
 - Un modello non compare mai due volte nella stessa catena né come fallback di se stesso; una route
   rimasta senza fallback viene eliminata.
 
+### Eliminare un modello da tutte le route
+
+Esegui `/ha-route`, scegli `Delete model` e indica uno dei modelli presenti nelle route. Prima di
+salvare vedi l’elenco delle route modificate (`~`) ed eliminate (`-`) e confermi.
+
+- Se la catena contiene altri fallback, la route resta e perde solo quel modello.
+- La route che parte dal modello, e quelle in cui era l’unico fallback, vengono eliminate.
+
 The picker starts on the session model scope (`enabledModels` / `--models`, the same set as
 `/scoped-models`) and switches to every model of a logged-in provider with `tab`. The filter text is
 kept across the switch. Without a configured scope there is a single view with all logged-in models.
@@ -70,7 +78,7 @@ Shows the configured routes and provider cooldowns.
 Crea o sostituisce la lista ordinata dei fallback di un modello. Senza argomenti apre un picker
 filtrabile sui modelli configurati per la sessione, con `tab` per passare a tutti i modelli dei
 provider autenticati. Se esistono route, consente anche di modificarle, eliminarle o
-sostituire un modello in tutte.
+sostituire o eliminare un modello in tutte.
 
 ## Configuration
 
