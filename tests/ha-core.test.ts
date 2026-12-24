@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { classifyError, listRouteCandidates, migrateConfig, selectRouteModel } from "../extensions/ha-core.ts";
+import {
+  classifyError,
+  listRouteCandidates,
+  listRoutedModels,
+  migrateConfig,
+  selectRouteModel,
+} from "../extensions/ha-core.ts";
 
 test("legacy credential vault is removed from configuration", () => {
   const legacy = {
@@ -74,4 +80,8 @@ test("OpenAI usage-policy refusal is classified as policy", () => {
     "policy",
   );
   assert.equal(classifyError("Your Prompt Was FLAGGED as potentially violating our USAGE POLICY"), "policy");
+});
+
+test("routed models include sources and fallbacks once", () => {
+  assert.deepEqual(listRoutedModels({ "b/x": ["a/old"], "a/old": ["b/x", "c/z"] }), ["a/old", "b/x", "c/z"]);
 });

@@ -217,3 +217,103 @@ test("cancelling the source picker writes nothing", async () => {
   assert.equal(readFileSync(join(agentDir, "ha.json"), "utf8"), before);
   assert.deepEqual(notices, []);
 });
+
+test("replacing a model updates every fallback and copies its own route after confirmation", async () => {
+  setRoutes({
+    "openai-codex/gpt-5.6-sol": ["anthropic/claude-opus-5"],
+    "anthropic/claude-opus-5": ["openai-codex/gpt-5.6-sol"],
+  });
+  const { run, confirmationPrompts, notices } = harness(
+    ["Replace model", "openai-codex/gpt-5.6-sol", "openai-codex/gpt-5.6-terra"],
+    models,
+    [true],
+  );
+
+  await run();
+
+  assert.deepEqual(routes(), {
+    "openai-codex/gpt-5.6-sol": ["anthropic/claude-opus-5"],
+    "anthropic/claude-opus-5": ["openai-codex/gpt-5.6-terra"],
+    "openai-codex/gpt-5.6-terra": ["anthropic/claude-opus-5"],
+  });
+  assert.equal(confirmationPrompts.length, 1);
+  assert.match(confirmationPrompts[0]!, /~ anthropic\/claude-opus-5 → openai-codex\/gpt-5\.6-terra/);
+  assert.match(confirmationPrompts[0]!, /\+ openai-codex\/gpt-5\.6-terra → anthropic\/claude-opus-5/);
+  assert.equal(notices.length, 1);
+});
+
+for (const [step, choices] of [
+  ["old model", ["Replace model", undefined]],
+  ["new model", ["Replace model", "openai-codex/gpt-5.6-sol", undefined]],
+  ["confirmation", ["Replace model", "openai-codex/gpt-5.6-sol", "openai-codex/gpt-5.6-terra"]],
+] as [string, (string | undefined)[]][]) {
+  test(`cancelling a replacement at the ${step} leaves configuration unchanged`, async () => {
+    setRoutes({ "anthropic/claude-opus-5": ["openai-codex/gpt-5.6-sol"] });
+    const before = readFileSync(join(agentDir, "ha.json"), "utf8");
+    const { run, notices } = harness(choices, models, [false]);
+
+    await run();
+
+    assert.equal(readFileSync(join(agentDir, "ha.json"), "utf8"), before);
+    assert.deepEqual(notices, []);
+  });
+}
+
+test("a replacement that changes nothing is reported without asking for confirmation", async () => {
+  setRoutes({
+    "openai-codex/gpt-5.6-sol": ["anthropic/claude-opus-5"],
+    "openai-codex/gpt-5.6-terra": ["anthropic/claude-opus-5"],
+  });
+  const { run, confirmationPrompts, notices } = harness(
+    ["Replace model", "openai-codex/gpt-5.6-sol", "openai-codex/gpt-5.6-terra"],
+  );
+
+  await run();
+
+  assert.deepEqual(confirmationPrompts, []);
+  assert.equal(notices.length, 1);
+});
+
+/** Run a confirmed "Replace model" from a/old to a/new and return the saved routes and the preview. */
+async function replaceOldWithNew(initial: Record<string, string[]>) {
+  setRoutes(initial);
+  const { run, confirmationPrompts } = harness(["Replace model", "a/old", "a/new"], models, [true]);
+  await run();
+  return { saved: routes(), preview: confirmationPrompts[0] ?? "" };
+}
+
+test("a replacement keeps the new model's existing route and says so", async () => {
+  const { saved, preview } = await replaceOldWithNew({
+    "a/old": ["b/x"],
+    "a/new": ["b/y"],
+    "b/x": ["b/y", "a/old"],
+  });
+
+  assert.deepEqual(saved, { "a/old": ["b/x"], "a/new": ["b/y"], "b/x": ["b/y", "a/new"] });
+  assert.match(preview, /a\/new keeps its existing route/);
+});
+
+test("a replacement never repeats a model in a chain", async () => {
+  const { saved } = await replaceOldWithNew({ "b/x": ["a/old", "b/y", "a/new"] });
+
+  assert.deepEqual(saved, { "b/x": ["a/new", "b/y"] });
+});
+
+test("a replacement never makes a model its own fallback", async () => {
+  const { saved } = await replaceOldWithNew({ "a/new": ["a/old", "b/x"] });
+
+  assert.deepEqual(saved, { "a/new": ["b/x"] });
+});
+
+test("a route left without fallbacks is removed and shown in the preview", async () => {
+  const { saved, preview } = await replaceOldWithNew({ "a/old": ["a/new"], "a/new": ["a/old"] });
+
+  assert.deepEqual(saved, { "a/old": ["a/new"] });
+  assert.match(preview, /- a\/new → a\/old/);
+});
+
+test("a new model that only fell back to the old one inherits the old route", async () => {
+  const { saved } = await replaceOldWithNew({ "a/old": ["b/x"], "a/new": ["a/old"] });
+
+  assert.deepEqual(saved, { "a/old": ["b/x"], "a/new": ["b/x"] });
+});

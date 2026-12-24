@@ -27,6 +27,18 @@ Quando esistono già delle route, il primo picker permette di crearne una nuova,
 esistente oppure eliminarla. La modifica richiede di scegliere nuovamente l’intera catena ordinata;
 l’eliminazione richiede una conferma esplicita.
 
+### Sostituire un modello in tutte le route
+
+Quando esce un nuovo modello, esegui `/ha-route` e scegli `Replace model`: indica il modello da
+sostituire, poi quello nuovo. Prima di salvare vedi l’elenco delle route modificate (`~`), aggiunte
+(`+`) ed eliminate (`-`) e confermi.
+
+- Il nuovo modello prende il posto del vecchio in tutte le catene di fallback, nella stessa posizione.
+- La route che parte dal vecchio modello resta e viene copiata sul nuovo. Se il nuovo ha già una sua
+  route, questa ha la precedenza.
+- Un modello non compare mai due volte nella stessa catena né come fallback di se stesso; una route
+  rimasta senza fallback viene eliminata.
+
 The picker starts on the session model scope (`enabledModels` / `--models`, the same set as
 `/scoped-models`) and switches to every model of a logged-in provider with `tab`. The filter text is
 kept across the switch. Without a configured scope there is a single view with all logged-in models.
@@ -57,7 +69,8 @@ Shows the configured routes and provider cooldowns.
 
 Crea o sostituisce la lista ordinata dei fallback di un modello. Senza argomenti apre un picker
 filtrabile sui modelli configurati per la sessione, con `tab` per passare a tutti i modelli dei
-provider autenticati. Se esistono route, consente anche di modificarle o eliminarle.
+provider autenticati. Se esistono route, consente anche di modificarle, eliminarle o
+sostituire un modello in tutte.
 
 ### `/ha-route-delete <source>`
 

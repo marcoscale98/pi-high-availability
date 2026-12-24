@@ -146,3 +146,47 @@ export function selectRouteModel<T extends ModelRef>(
   }
   return undefined;
 }
+
+/** Every model mentioned by the routes, as source or fallback, including ones no longer available. */
+export function listRoutedModels(routes: Record<string, string[]>): string[] {
+  return [...new Set(Object.entries(routes).flatMap(([source, targets]) => [source, ...targets]))].sort();
+}
+
+/**
+ * Replace a model wherever it is a fallback. Its own route is kept and copied to the new model,
+ * unless the new model already has one. Chains never repeat a model or fall back to their source;
+ * a chain left empty is removed.
+ */
+export function replaceRoutedModel(
+  routes: Record<string, string[]>,
+  oldModel: string,
+  newModel: string,
+): Record<string, string[]> {
+  const next: Record<string, string[]> = {};
+  for (const [source, targets] of Object.entries(routes)) {
+    if (source === oldModel || !targets.includes(oldModel)) {
+      next[source] = targets;
+      continue;
+    }
+    const replaced = targets.map((target) => (target === oldModel ? newModel : target));
+    const chain = [...new Set(replaced)].filter((target) => target !== source);
+    if (chain.length > 0) next[source] = chain;
+  }
+
+  const inherited = (routes[oldModel] ?? []).filter((target) => target !== newModel && target !== oldModel);
+  if (!next[newModel] && inherited.length > 0) next[newModel] = inherited;
+  return next;
+}
+
+/** Changed routes only: `~` updated, `+` added, `-` removed. */
+export function describeRouteChanges(before: Record<string, string[]>, after: Record<string, string[]>): string[] {
+  const lines: string[] = [];
+  for (const source of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    const previous = before[source]?.join(" → ");
+    const current = after[source]?.join(" → ");
+    if (previous === current) continue;
+    const marker = previous === undefined ? "+" : current === undefined ? "-" : "~";
+    lines.push(`${marker} ${source} → ${current ?? previous}`);
+  }
+  return lines;
+}
